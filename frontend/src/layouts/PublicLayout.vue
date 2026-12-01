@@ -65,6 +65,7 @@
             :clearable="true"
             placeholder="Rechercher une référence, désignation, marque..."
             size="dense"
+            variant="filled"
             class="header-search-control"
             @update:model-value="onSearchInput"
             @keydown.enter="triggerSearch"
@@ -276,7 +277,7 @@
       <div class="footer-bottom">
         <div class="bottom-inner">
           <p>© 2026 {{ APP_BRAND_NAME }}. Tous droits réservés.</p>
-          <p class="monochromatic-tag">Architecture Monochromatique Industrielle</p>
+          <p class="footer-tagline">Fournitures industrielles & facturation B2B</p>
         </div>
       </div>
     </footer>
@@ -369,16 +370,16 @@ function logout() {
   color: var(--color-text-primary);
 }
 
-/* Announcement Bar (Height: 36px) */
+/* Announcement Bar (Height: 36px — Clean light ERPNext strip) */
 .announcement-bar {
   height: 36px;
-  background-color: var(--color-brand);
-  color: var(--color-text-tertiary);
+  background-color: var(--color-subtle);
+  color: var(--color-text-muted);
   font-size: var(--font-size-xs);
   padding: 0 var(--space-4);
   display: flex;
   align-items: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid var(--color-line);
   box-sizing: border-box;
 }
 
@@ -404,7 +405,7 @@ function logout() {
 }
 
 .info-separator {
-  color: rgba(255, 255, 255, 0.2);
+  color: var(--color-line-strong);
 }
 
 .phone-link {
@@ -412,7 +413,7 @@ function logout() {
   text-decoration: none;
 }
 .phone-link:hover {
-  color: var(--color-text-inverse);
+  color: var(--color-ink);
 }
 
 .announcement-right {
@@ -422,14 +423,14 @@ function logout() {
 }
 
 .b2b-badge {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: var(--color-text-inverse);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   font-family: var(--font-sans);
   font-size: var(--font-size-xs);
   font-weight: 500;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid var(--color-line);
 }
 
 /* Sticky Pending Client Banner */
@@ -579,14 +580,14 @@ function logout() {
 }
 
 .btn-primary-register {
-  background-color: var(--color-accent);
+  background-color: var(--color-brand);
   color: var(--color-text-inverse);
-  border-color: var(--color-accent-border, var(--color-accent));
-  font-weight: 600;
+  border-color: var(--color-brand);
+  font-weight: 500;
 }
 .btn-primary-register:hover {
-  background-color: var(--color-accent-hover, var(--color-brand));
-  border-color: var(--color-accent-hover, var(--color-brand));
+  background-color: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
   color: var(--color-text-inverse);
 }
 
@@ -733,13 +734,12 @@ function logout() {
 }
 
 .user-role-tag {
-  background-color: var(--color-brand);
-  color: var(--color-text-inverse);
+  background-color: var(--color-muted-fill);
+  color: var(--color-text-secondary);
   padding: 2px 6px;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
-  font-weight: 600;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 .user-name {
@@ -853,12 +853,12 @@ function logout() {
   padding: var(--space-5) var(--space-4);
 }
 
-/* Footer */
+/* Footer: Clean light ERPNext minimalist footer */
 .public-footer {
-  background-color: var(--color-brand);
-  color: var(--color-text-tertiary);
+  background-color: var(--color-subtle);
+  color: var(--color-text-secondary);
   margin-top: auto;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--color-line);
 }
 
 .footer-container {
@@ -876,14 +876,14 @@ function logout() {
 .footer-heading {
   font-size: var(--font-size-base);
   font-weight: 600;
-  color: var(--color-text-inverse);
+  color: var(--color-ink);
   margin-bottom: var(--space-3);
 }
 
 .footer-desc {
   font-size: var(--font-size-sm);
-  line-height: var(--line-height-relaxed, 1.5);
-  color: var(--color-text-tertiary);
+  line-height: var(--line-height-relaxed);
+  color: var(--color-text-muted);
   margin-bottom: var(--space-3);
   max-width: 60ch;
 }
@@ -891,7 +891,7 @@ function logout() {
 .legal-mentions {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   line-height: 1.6;
 }
 
@@ -905,20 +905,20 @@ function logout() {
 }
 
 .footer-links a {
-  color: var(--color-text-tertiary);
+  color: var(--color-text-secondary);
   text-decoration: none;
   font-size: var(--font-size-sm);
-  transition: color 0.15s ease;
+  transition: color var(--transition-fast);
 }
 
 .footer-links a:hover {
-  color: var(--color-text-inverse);
+  color: var(--color-ink);
 }
 
 .footer-bottom {
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--color-line);
   padding: var(--space-3) var(--space-4);
-  background-color: rgba(0, 0, 0, 0.2);
+  background-color: var(--color-surface);
 }
 
 .bottom-inner {
@@ -931,9 +931,9 @@ function logout() {
   color: var(--color-text-muted);
 }
 
-.monochromatic-tag {
-  font-family: var(--font-mono);
+.footer-tagline {
   font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 /* Responsive Adjustments */

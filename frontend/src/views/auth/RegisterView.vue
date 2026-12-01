@@ -1,157 +1,169 @@
 <template>
   <div class="auth-page">
-    <div class="auth-card register-card">
+    <Card class="register-card">
       <div class="auth-header">
-        <router-link to="/" class="auth-brand-badge" title="Retour à l'accueil">
-          <svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-            <line x1="12" y1="22.08" x2="12" y2="12"></line>
-          </svg>
+        <router-link to="/" class="auth-brand-mark" :title="APP_BRAND_NAME">
+          <Icon name="box" :size="20" />
         </router-link>
-        <h1 class="auth-title">Demande d'Ouverture de Compte B2B</h1>
+        <h1 class="auth-title">Demande d'ouverture de compte B2B</h1>
         <p class="auth-subtitle">
           Réservé aux revendeurs, quincailleries, entreprises du BTP et professionnels.
         </p>
       </div>
 
       <!-- Success State -->
-      <div v-if="success" class="alert-success">
-        <h3>✅ Demande Enregistrée avec Succès !</h3>
-        <p>
-          Votre dossier d'agrément a été transmis à notre service commercial. Votre compte est actuellement en attente d'approbation (Statut : <strong>PENDING</strong>).
-        </p>
-        <p>
-          Dès validation de vos coordonnées commerciales et attribution de votre code client (<code>CLT-XXXX</code>), vous recevrez une notification et vos accès aux prix grossistes seront immédiatement activés.
-        </p>
-        <div class="success-actions">
-          <router-link to="/login" class="btn-primary-block">
-            Se connecter pour suivre mon dossier
-          </router-link>
+      <div v-if="success" class="success-box">
+        <div class="success-icon-circle">
+          <Icon name="check" :size="22" />
         </div>
+        <h2 class="success-title">Demande enregistrée</h2>
+        <div class="success-status">
+          <span>Statut actuel :</span>
+          <StatusPill status="PENDING" />
+        </div>
+        <p class="success-copy">
+          Votre dossier d'agrément a été transmis à notre service commercial. Dès validation de vos pièces RC/NIF et attribution de votre code client, vos accès aux tarifs grossistes seront immédiatement activés.
+        </p>
+        <Button variant="primary" @click="router.push('/login')">
+          Se connecter pour suivre mon dossier
+        </Button>
       </div>
 
-      <!-- Form State -->
-      <form v-else @submit.prevent="handleRegister" class="auth-form">
-        <div v-if="errorMsg" class="alert-error">
-          {{ errorMsg }}
+      <!-- Registration Form -->
+      <form v-else class="auth-form" @submit.prevent="handleRegister">
+        <div v-if="errorMsg" class="alert-error" role="alert">
+          <Icon name="alert-circle" :size="16" />
+          <span>{{ errorMsg }}</span>
         </div>
 
-        <h3 class="form-section-title">1. Identifiants de Connexion</h3>
-        <div class="form-grid">
-          <div class="form-group">
-            <label class="form-label">Email Professionnel *</label>
-            <input v-model="form.email" type="email" required placeholder="contact@entreprise.dz" class="form-input" />
+        <section class="form-section">
+          <h2 class="section-heading">Identifiants de connexion</h2>
+          <div class="form-grid">
+            <FormField label="Email professionnel" required>
+              <Input v-model="form.email" type="email" required placeholder="contact@entreprise.dz" />
+            </FormField>
+            <FormField label="Mot de passe" required helper="Au moins 8 caractères, 1 majuscule et 1 chiffre">
+              <Input v-model="form.password" type="password" required placeholder="Choisir un mot de passe" />
+            </FormField>
           </div>
-          <div class="form-group">
-            <label class="form-label">Mot de passe *</label>
-            <input v-model="form.password" type="password" required minlength="8" placeholder="Au moins 8 car., 1 majuscule, 1 chiffre" class="form-input" />
-          </div>
-        </div>
+        </section>
 
-        <h3 class="form-section-title">2. Responsable & Contact</h3>
-        <div class="form-grid">
-          <div class="form-group">
-            <label class="form-label">Nom Complet *</label>
-            <input v-model="form.fullName" type="text" required placeholder="Ex: Karim Bouzid" class="form-input" />
+        <section class="form-section">
+          <h2 class="section-heading">Responsable & contact</h2>
+          <div class="form-grid">
+            <FormField label="Nom complet" required>
+              <Input v-model="form.fullName" required placeholder="Ex : Karim Bouzid" />
+            </FormField>
+            <FormField label="Téléphone direct" required>
+              <Input v-model="form.phone" type="tel" required placeholder="0550 12 34 56" />
+            </FormField>
           </div>
-          <div class="form-group">
-            <label class="form-label">Téléphone Direct *</label>
-            <input v-model="form.phone" type="tel" required placeholder="0550 12 34 56" class="form-input" />
-          </div>
-        </div>
+        </section>
 
-        <h3 class="form-section-title">3. Coordonnées de l'Entreprise</h3>
-        <div class="form-grid">
-          <div class="form-group span-2">
-            <label class="form-label">Raison Sociale / Nom Commercial *</label>
-            <input v-model="form.companyName" type="text" required placeholder="Ex: SARL BTP Outillage Algérie" class="form-input" />
+        <section class="form-section">
+          <h2 class="section-heading">Coordonnées de l'entreprise</h2>
+          <div class="form-grid">
+            <FormField label="Raison sociale / nom commercial" required class="span-2">
+              <Input v-model="form.companyName" required placeholder="Ex : SARL BTP Outillage Algérie" />
+            </FormField>
+            <FormField label="Adresse siège / dépôt" class="span-2">
+              <Input v-model="form.address" placeholder="Zone Industrielle Oued Smar, Lot 14" />
+            </FormField>
+            <FormField label="Wilaya">
+              <Input v-model="form.wilaya" placeholder="Alger" />
+            </FormField>
+            <FormField label="Activité commerciale">
+              <Input v-model="form.activite" placeholder="Commerce de gros / BTP / Installation" />
+            </FormField>
           </div>
-          <div class="form-group span-2">
-            <label class="form-label">Adresse Siège / Dépôt</label>
-            <input v-model="form.address" type="text" placeholder="Zone Industrielle Oued Smar, Lot 14" class="form-input" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Wilaya</label>
-            <input v-model="form.wilaya" type="text" placeholder="Alger" class="form-input" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Activité Commerciale</label>
-            <input v-model="form.activite" type="text" placeholder="Commerce de gros / BTP / Installation" class="form-input" />
-          </div>
-        </div>
+        </section>
 
-        <h3 class="form-section-title">4. Registre du Commerce & Identifiants Fiscaux</h3>
-        <div class="form-grid">
-          <div class="form-group">
-            <label class="form-label">N° Registre Commerce (RC)</label>
-            <input v-model="form.rc" type="text" placeholder="16/00-1234567B19" class="form-input" />
+        <section class="form-section">
+          <h2 class="section-heading">Registre du commerce & identifiants fiscaux</h2>
+          <div class="form-grid">
+            <FormField label="N° Registre Commerce (RC)">
+              <Input v-model="form.rc" placeholder="16/00-1234567B19" />
+            </FormField>
+            <FormField label="N° Identifiant Fiscal (NIF)">
+              <Input v-model="form.nif" placeholder="001916001234567" />
+            </FormField>
+            <FormField label="Article d'imposition (ART)">
+              <Input v-model="form.art" placeholder="16120000000" />
+            </FormField>
+            <FormField label="N° Identifiant Statistique (NIS)">
+              <Input v-model="form.nis" placeholder="123456789012345" />
+            </FormField>
           </div>
-          <div class="form-group">
-            <label class="form-label">N° Identifiant Fiscal (NIF)</label>
-            <input v-model="form.nif" type="text" placeholder="001916001234567" class="form-input" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">Article d'Imposition (ART)</label>
-            <input v-model="form.art" type="text" placeholder="16120000000" class="form-input" />
-          </div>
-          <div class="form-group">
-            <label class="form-label">N° Identifiant Statistique (NIS)</label>
-            <input v-model="form.nis" type="text" placeholder="123456789012345" class="form-input" />
-          </div>
-        </div>
+        </section>
 
-        <h3 class="form-section-title">5. Pièces Justificatives (Scans RC / NIF — PDF, JPG, PNG max 5 Mo)</h3>
-        <div class="form-grid">
-          <div class="form-group">
-            <label class="form-label">Copie du Registre de Commerce (RC)</label>
-            <div class="file-drop-box">
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                class="file-input"
-                @change="onFileSelect($event, 'rc')"
-              />
-              <span v-if="rcFile" class="file-selected">📄 {{ rcFile.name }}</span>
-              <span v-else class="file-placeholder">📎 Choisir un fichier (PDF ou Image)</span>
-            </div>
-          </div>
+        <section class="form-section">
+          <h2 class="section-heading">Pièces justificatives (PDF, JPG, PNG — max 5 Mo)</h2>
+          <div class="form-grid">
+            <FormField label="Copie du Registre de Commerce (RC)">
+              <label class="file-drop-box">
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  class="sr-file-input"
+                  @change="onFileSelect($event, 'rc')"
+                />
+                <Icon :name="rcFile ? 'file-check' : 'upload'" :size="16" />
+                <span :class="rcFile ? 'file-selected' : 'file-placeholder'">
+                  {{ rcFile ? rcFile.name : 'Choisir un fichier' }}
+                </span>
+              </label>
+            </FormField>
 
-          <div class="form-group">
-            <label class="form-label">Copie de la Carte Fiscale (NIF)</label>
-            <div class="file-drop-box">
-              <input
-                type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                class="file-input"
-                @change="onFileSelect($event, 'nif')"
-              />
-              <span v-if="nifFile" class="file-selected">📄 {{ nifFile.name }}</span>
-              <span v-else class="file-placeholder">📎 Choisir un fichier (PDF ou Image)</span>
-            </div>
+            <FormField label="Copie de la carte fiscale (NIF)">
+              <label class="file-drop-box">
+                <input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  class="sr-file-input"
+                  @change="onFileSelect($event, 'nif')"
+                />
+                <Icon :name="nifFile ? 'file-check' : 'upload'" :size="16" />
+                <span :class="nifFile ? 'file-selected' : 'file-placeholder'">
+                  {{ nifFile ? nifFile.name : 'Choisir un fichier' }}
+                </span>
+              </label>
+            </FormField>
           </div>
-        </div>
+        </section>
 
-        <button type="submit" class="btn-submit" :disabled="loading">
-          {{ loading ? 'Transmission du dossier...' : 'Envoyer ma Demande d’Ouverture de Compte' }}
-        </button>
+        <Button
+          type="submit"
+          variant="primary"
+          size="default"
+          :loading="loading"
+          class="submit-btn"
+        >
+          Envoyer ma demande d'ouverture de compte
+        </Button>
       </form>
 
       <div class="auth-footer">
         <p>
           Déjà titulaire d'un compte agréé ?
-          <router-link to="/login" class="link-highlight">Connectez-vous ici</router-link>
+          <router-link to="/login" class="link-highlight">Se connecter</router-link>
         </p>
-        <router-link to="/" class="link-back">← Retour au catalogue public</router-link>
+        <router-link to="/" class="link-back">
+          <Icon name="arrow-left" :size="14" />
+          <span>Retour au catalogue public</span>
+        </router-link>
       </div>
-    </div>
+    </Card>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth.store';
+import { APP_BRAND_NAME } from '../../lib/brand';
+import { Card, FormField, Input, Button, StatusPill, Icon } from '../../components/ui';
 
+const router = useRouter();
 const authStore = useAuthStore();
 
 const form = reactive({
@@ -196,8 +208,8 @@ async function handleRegister() {
 
     await authStore.register(formData);
     success.value = true;
-  } catch (err: any) {
-    errorMsg.value = authStore.error || 'Une erreur est survenue lors de l’inscription';
+  } catch {
+    errorMsg.value = authStore.error || 'Une erreur est survenue lors de l’inscription.';
   } finally {
     loading.value = false;
   }
@@ -210,122 +222,99 @@ async function handleRegister() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--color-bg-subtle);
-  padding: 2.5rem 1rem;
-}
-
-.auth-card {
-  width: 100%;
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: 2.5rem 2rem;
-  box-shadow: var(--shadow-modal);
+  background-color: var(--color-subtle);
+  padding: var(--space-5) var(--space-4);
 }
 
 .register-card {
-  max-width: 720px;
+  width: 100%;
+  max-width: 680px;
 }
 
 .auth-header {
   text-align: center;
-  margin-bottom: 2rem;
+  margin-bottom: var(--space-5);
 }
 
-.auth-brand-badge {
+.auth-brand-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-subtle, #f1f5f9);
-  border: 1px solid var(--color-border);
-  color: var(--color-amber, #ea580c);
-  margin-bottom: 1rem;
-  transition: transform 0.15s ease;
-}
-
-.auth-brand-badge:hover {
-  transform: translateY(-1px);
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-control);
+  background-color: var(--color-brand);
+  color: var(--color-text-inverse);
+  margin-bottom: var(--space-3);
+  text-decoration: none;
 }
 
 .auth-title {
-  font-size: 1.35rem;
-  font-weight: 800;
-  color: var(--color-primary);
-  margin: 0 0 0.5rem 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-ink);
+  margin: 0 0 var(--space-1) 0;
 }
 
 .auth-subtitle {
-  font-size: 0.85rem;
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  margin: 0 auto;
 }
 
-.form-section-title {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: var(--color-primary);
-  border-bottom: 1px solid var(--color-border-subtle);
-  padding-bottom: 0.4rem;
-  margin: 1.25rem 0 0.75rem 0;
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section-heading {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
+  margin: 0;
 }
 
 .form-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 .span-2 {
   grid-column: span 2;
 }
 
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.form-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.form-input {
-  padding: 0.6rem 0.75rem;
-  font-size: 0.85rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg);
-  outline: none;
-}
-
-.form-input:focus {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(23, 23, 23, 0.08);
-}
-
 .file-drop-box {
   position: relative;
-  border: 1px dashed var(--color-border-dark);
-  border-radius: var(--radius-sm);
-  padding: 0.75rem;
-  background-color: var(--color-bg-subtle);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--height-control-touch);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  color: var(--color-text-secondary);
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .file-drop-box:hover {
-  border-color: var(--color-primary);
-  background-color: var(--color-surface);
+  border-color: var(--color-ink);
+  background-color: var(--color-muted-fill);
 }
 
-.file-input {
+.sr-file-input {
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -335,102 +324,111 @@ async function handleRegister() {
 }
 
 .file-placeholder {
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
 }
 
 .file-selected {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-primary);
-}
-
-.btn-submit {
-  width: 100%;
-  background-color: var(--color-primary);
-  color: #fff;
-  border: none;
-  padding: 0.85rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.9rem;
-  font-weight: 700;
-  cursor: pointer;
-  margin-top: 1.5rem;
-  transition: background-color 0.15s;
-}
-
-.btn-submit:hover:not(:disabled) {
-  background-color: var(--color-primary-hover);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .alert-error {
-  background-color: var(--color-danger-bg);
-  color: var(--color-danger);
-  border: 1px solid rgba(204, 41, 41, 0.2);
-  padding: 0.75rem 1rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
-  margin-bottom: 1rem;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger-text);
+  border: 1px solid var(--color-danger-border);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
 }
 
-.alert-success {
-  background-color: var(--color-success-bg);
-  border: 1px solid rgba(39, 143, 94, 0.2);
-  padding: 2rem;
-  border-radius: var(--radius-md);
+.success-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-2);
 }
 
-.alert-success h3 {
-  color: var(--color-success);
-  font-size: 1.25rem;
-  margin: 0 0 1rem 0;
+.success-icon-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-success-tint);
+  color: var(--color-success-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.alert-success p {
-  font-size: 0.9rem;
-  color: #171717;
-  line-height: 1.6;
-  margin-bottom: 1rem;
+.success-title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  margin: 0;
 }
 
-.btn-primary-block {
-  display: inline-block;
-  background-color: var(--color-primary);
-  color: #fff;
-  padding: 0.75rem 1.5rem;
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  font-weight: 700;
-  font-size: 0.9rem;
-  margin-top: 1rem;
+.success-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.success-copy {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  max-width: 52ch;
+  margin: 0;
+}
+
+.submit-btn {
+  width: 100%;
 }
 
 .auth-footer {
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
   text-align: center;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.auth-footer p {
+  margin: 0;
+  font-size: var(--font-size-xs);
 }
 
 .link-highlight {
-  color: var(--color-primary);
+  color: var(--color-ink);
   font-weight: 600;
   text-decoration: underline;
 }
 
 .link-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--color-text-secondary);
   text-decoration: none;
+  font-size: var(--font-size-xs);
 }
 
 .link-back:hover {
-  color: var(--color-primary);
+  color: var(--color-ink);
 }
 
 @media (max-width: 640px) {

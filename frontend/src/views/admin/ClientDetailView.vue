@@ -1,95 +1,154 @@
 <template>
   <div class="client-detail-view">
-    <div class="top-nav">
-      <router-link to="/admin/clients/pending" class="back-link">
-        ← Retour à la liste des clients
-      </router-link>
+    <PageHeader
+      :title="client?.name || 'Fiche client'"
+      :breadcrumbs="[
+        { label: 'Clients', to: '/admin/clients/pending' },
+        { label: client?.code || 'Détail' }
+      ]"
+    >
+      <template v-if="client" #title-extra>
+        <StatusPill :status="client.status" />
+      </template>
+
+      <template v-if="client" #actions>
+        <Button
+          variant="secondary"
+          size="dense"
+          icon="arrow-left"
+          @click="router.push('/admin/clients/pending')"
+        >
+          Retour
+        </Button>
+        <Button
+          variant="primary"
+          size="dense"
+          icon="book-open"
+          @click="router.push(`/admin/clients/${client.id}/ledger`)"
+        >
+          Grand livre client
+        </Button>
+      </template>
+    </PageHeader>
+
+    <div v-if="loading" class="skeleton-stack">
+      <div class="kpi-row">
+        <Skeleton height="92px" />
+        <Skeleton height="92px" />
+        <Skeleton height="92px" />
+      </div>
+      <Skeleton height="260px" />
     </div>
 
-    <div v-if="loading" class="loading-box">Chargement du profil client...</div>
-    <div v-else-if="!client" class="error-box">Client introuvable.</div>
+    <EmptyState
+      v-else-if="!client"
+      icon="user-x"
+      title="Client introuvable"
+      message="Ce dossier client n'existe pas ou n'est plus accessible."
+      action-label="Retour à la liste"
+      @action="router.push('/admin/clients/pending')"
+    />
 
     <template v-else>
-      <div class="profile-header-card">
-        <div class="header-main">
-          <div class="badges-row">
-            <span class="status-badge" :class="client.status.toLowerCase()">
-              {{ client.status }}
-            </span>
-            <span v-if="client.code" class="code-badge">{{ client.code }}</span>
-          </div>
-          <h1 class="client-title">{{ client.name }}</h1>
-          <p class="client-meta">
-            Responsable : <strong>{{ client.contact_person || '-' }}</strong> •
-            Tél : <strong>{{ client.phone || '-' }}</strong> •
-            Wilaya : <strong>{{ client.wilaya || '-' }}</strong>
-          </p>
-        </div>
+      <!-- ERPNext KPI Row -->
+      <section class="kpi-row">
+        <StatCard
+          label="Solde actuel"
+          :amount="client.current_balance"
+          :tone="Number(client.current_balance) > 0 ? 'warning' : 'neutral'"
+          meta="Encours commercial cumulé"
+        />
+        <StatCard
+          label="Plafond de crédit"
+          :amount="client.credit_limit"
+          meta="Limite autorisée sur commandes à crédit"
+        />
+        <StatCard
+          label="Code & localisation"
+          :value="client.code || 'Non attribué'"
+          :meta="`${client.wilaya || 'Wilaya non renseignée'} • ${client.phone || 'Téléphone non renseigné'}`"
+        />
+      </section>
 
-        <div class="financial-summary">
-          <div class="fin-item">
-            <span class="fin-label">Solde Actuel</span>
-            <span class="fin-val">{{ formatCurrency(client.current_balance) }}</span>
-          </div>
-          <div class="fin-item">
-            <span class="fin-label">Plafond de Crédit</span>
-            <span class="fin-val">{{ formatCurrency(client.credit_limit) }}</span>
-          </div>
-          <div class="fin-item-action">
-            <router-link :to="`/admin/clients/${client.id}/ledger`" class="btn btn-sm btn-outline">
-              📊 Grand Livre →
-            </router-link>
-          </div>
-        </div>
-      </div>
+      <!-- Two-Column Detail Cards -->
+      <section class="detail-grid">
+        <Card title="Coordonnées légales & fiscales">
+          <KeyValueList :items="legalKvItems" />
+        </Card>
 
-      <div class="detail-grid">
-        <div class="detail-card">
-          <h3>Coordonnées Légales & Fiscales</h3>
-          <div class="kv-list">
-            <div class="kv-row"><span>Registre du Commerce (RC)</span> <strong class="mono">{{ client.rc || '-' }}</strong></div>
-            <div class="kv-row"><span>Identifiant Fiscal (NIF)</span> <strong class="mono">{{ client.nif || '-' }}</strong></div>
-            <div class="kv-row"><span>Article d'Imposition (ART)</span> <strong class="mono">{{ client.art || '-' }}</strong></div>
-            <div class="kv-row"><span>Identifiant Statistique (NIS)</span> <strong class="mono">{{ client.nis || '-' }}</strong></div>
-            <div class="kv-row"><span>Activité</span> <strong>{{ client.activite || '-' }}</strong></div>
-            <div class="kv-row"><span>Adresse</span> <strong>{{ client.address || '-' }}</strong></div>
-            <div class="kv-row"><span>Email Compte</span> <strong>{{ client.email || client.user_email || '-' }}</strong></div>
-            <div v-if="client.approved_by_name" class="kv-row">
-              <span>Approuvé par</span>
-              <strong>{{ client.approved_by_name }} ({{ formatDate(client.approved_at) }})</strong>
-            </div>
-          </div>
-        </div>
-
-        <div class="detail-card">
-          <h3>Pièces Justificatives ({{ client.documents?.length || 0 }})</h3>
+        <Card :title="`Pièces justificatives (${client.documents?.length || 0})`">
           <div v-if="client.documents && client.documents.length > 0" class="doc-list">
             <div v-for="doc in client.documents" :key="doc.id" class="doc-row">
-              <div>
-                <span class="doc-tag">{{ doc.doc_type }}</span>
-                <span class="doc-date">Téléversé le {{ formatDate(doc.uploaded_at) }}</span>
+              <div class="doc-meta">
+                <Badge tone="neutral">{{ doc.doc_type }}</Badge>
+                <span class="doc-date">
+                  Téléversé le <DateTime :value="doc.uploaded_at" />
+                </span>
               </div>
-              <a :href="doc.file_url" target="_blank" rel="noopener" class="doc-open-btn">
-                Visualiser ↗
+              <a :href="doc.file_url" target="_blank" rel="noopener" class="doc-open-link">
+                <Icon name="external-link" :size="14" />
+                <span>Visualiser</span>
               </a>
             </div>
           </div>
-          <p v-else class="empty-text">Aucun scan de document fourni.</p>
-        </div>
-      </div>
+          <EmptyState
+            v-else
+            icon="file-text"
+            title="Aucune pièce justificative"
+            message="Aucun scan de registre de commerce, NIF ou carte fiscale n'a été déposé pour ce client."
+          />
+        </Card>
+      </section>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onMounted } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../../services/api';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatDate } from '../../lib/format';
+import {
+  PageHeader,
+  StatCard,
+  Card,
+  KeyValueList,
+  StatusPill,
+  Badge,
+  Button,
+  DateTime,
+  EmptyState,
+  Skeleton,
+  Icon,
+} from '../../components/ui';
 
 const route = useRoute();
+const router = useRouter();
 const client = ref<any | null>(null);
 const loading = ref(false);
+
+const legalKvItems = computed(() => {
+  const c = client.value;
+  if (!c) return [];
+  const items: Array<{ label: string; value: string; mono?: boolean; dir?: 'ltr' | 'auto' }> = [
+    { label: 'Responsable', value: c.contact_person || 'Non renseigné' },
+    { label: 'Téléphone', value: c.phone || 'Non renseigné', dir: 'ltr' },
+    { label: 'Email du compte', value: c.email || c.user_email || 'Non renseigné' },
+    { label: 'Registre du Commerce (RC)', value: c.rc || 'Non renseigné', mono: Boolean(c.rc) },
+    { label: 'Identifiant Fiscal (NIF)', value: c.nif || 'Non renseigné', mono: Boolean(c.nif) },
+    { label: 'Article d’imposition (ART)', value: c.art || 'Non renseigné', mono: Boolean(c.art) },
+    { label: 'Identifiant Statistique (NIS)', value: c.nis || 'Non renseigné', mono: Boolean(c.nis) },
+    { label: 'Activité', value: c.activite || 'Non renseigné' },
+    { label: 'Adresse', value: c.address || 'Non renseigné' },
+  ];
+  if (c.approved_by_name) {
+    items.push({
+      label: 'Approuvé par',
+      value: `${c.approved_by_name} (${formatDate(c.approved_at)})`,
+    });
+  }
+  return items;
+});
 
 onMounted(async () => {
   loading.value = true;
@@ -108,175 +167,74 @@ onMounted(async () => {
 .client-detail-view {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: var(--space-5);
 }
 
-.back-link {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  text-decoration: none;
-}
-
-.back-link:hover {
-  color: var(--color-primary);
-}
-
-.profile-header-card {
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 1.75rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1.5rem;
-}
-
-.badges-row {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.status-badge {
-  font-size: 0.7rem;
-  font-weight: 800;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
-  text-transform: uppercase;
-}
-
-.status-badge.active { background: var(--color-success-bg); color: var(--color-success); }
-.status-badge.pending { background: var(--color-warning-bg); color: var(--color-warning); }
-.status-badge.rejected, .status-badge.suspended { background: var(--color-danger-bg); color: var(--color-danger); }
-
-.code-badge {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 700;
-  background-color: var(--color-primary);
-  color: #fff;
-  padding: 0.2rem 0.55rem;
-  border-radius: var(--radius-sm);
-}
-
-.client-title {
-  font-size: 1.5rem;
-  font-weight: 800;
-  margin: 0 0 0.35rem 0;
-}
-
-.client-meta {
-  font-size: 0.85rem;
-  color: var(--color-text-secondary);
-  margin: 0;
-}
-
-.financial-summary {
-  display: flex;
-  gap: 1.5rem;
-}
-
-.fin-item {
-  background-color: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  padding: 0.85rem 1.25rem;
-  border-radius: var(--radius-sm);
+.skeleton-stack {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
 }
 
-.fin-label {
-  font-size: 0.72rem;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-}
-
-.fin-val {
-  font-size: 1.15rem;
-  font-weight: 800;
-  color: var(--color-primary);
+.kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
 }
 
 .detail-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-}
-
-.detail-card {
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 1.5rem;
-}
-
-.detail-card h3 {
-  font-size: 1rem;
-  font-weight: 700;
-  margin: 0 0 1rem 0;
-}
-
-.kv-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.kv-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.85rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.kv-row span {
-  color: var(--color-text-secondary);
-}
-
-.mono {
-  font-family: var(--font-mono);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
 }
 
 .doc-list {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: var(--space-2);
 }
 
 .doc-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0.65rem 0.85rem;
-  background-color: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
 }
 
-.doc-tag {
-  background-color: var(--color-primary);
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 0.15rem 0.45rem;
-  border-radius: 4px;
-  margin-right: 0.5rem;
+.doc-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .doc-date {
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
-.doc-open-btn {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--color-primary);
+.doc-open-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-ink);
   text-decoration: none;
 }
-</style>
 
+.doc-open-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 900px) {
+  .kpi-row,
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

@@ -3,6 +3,7 @@
     class="ui-select-wrapper"
     :class="[
       `size-${size}`,
+      `variant-${variant}`,
       { 'has-error': !!error, 'is-disabled': disabled }
     ]"
   >
@@ -50,6 +51,7 @@ interface Props {
   options?: SelectOption[];
   placeholder?: string;
   size?: 'dense' | 'default' | 'touch';
+  variant?: 'default' | 'filled';
   disabled?: boolean;
   required?: boolean;
   error?: boolean | string;
@@ -60,6 +62,7 @@ const props = withDefaults(defineProps<Props>(), {
   options: () => [],
   placeholder: '',
   size: 'default',
+  variant: 'default',
   disabled: false,
   required: false,
 });
@@ -82,9 +85,18 @@ function onChange(e: Event) {
   align-items: center;
   width: 100%;
   background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-control);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.ui-select-wrapper.variant-filled {
+  background-color: var(--color-muted-fill);
+  border-color: transparent;
+}
+
+.ui-select-wrapper.variant-filled:hover:not(.is-disabled) {
+  background-color: var(--color-hover);
 }
 
 .ui-select-wrapper.size-dense {
@@ -100,8 +112,9 @@ function onChange(e: Event) {
 }
 
 .ui-select-wrapper:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent);
+  background-color: var(--color-surface);
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-ink);
 }
 
 .ui-select-wrapper.has-error {

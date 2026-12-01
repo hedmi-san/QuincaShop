@@ -4,6 +4,7 @@
       <Input
         :model-value="search"
         size="dense"
+        variant="filled"
         :placeholder="searchPlaceholder"
         prefix-icon="search"
         clearable
@@ -81,17 +82,15 @@ defineEmits(['update:search', 'select-chip', 'reset']);
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
+  padding: var(--space-2) 0;
+  background-color: transparent;
   margin-bottom: var(--space-4);
 }
 
 .filter-search {
   min-width: 220px;
   flex: 1;
-  max-width: 360px;
+  max-width: 320px;
 }
 
 .filter-controls {
@@ -107,19 +106,20 @@ defineEmits(['update:search', 'select-chip', 'reset']);
   gap: var(--space-1);
   height: var(--height-control-dense);
   padding: 0 var(--space-3);
-  background-color: var(--color-subtle);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-pill);
+  background-color: var(--color-muted-fill);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
   font-family: var(--font-sans);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--color-text-secondary);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+  white-space: nowrap;
 }
 
 .filter-chip:hover {
-  border-color: var(--color-line-strong);
+  background-color: var(--color-hover);
   color: var(--color-ink);
 }
 
@@ -130,10 +130,11 @@ defineEmits(['update:search', 'select-chip', 'reset']);
 }
 
 .chip-count {
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.08);
-  font-family: var(--font-mono);
+  background: rgba(0, 0, 0, 0.06);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: var(--font-size-xs);
 }
 .filter-chip.is-active .chip-count {

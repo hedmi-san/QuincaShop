@@ -2,7 +2,7 @@
   <div class="ui-empty-state">
     <div class="empty-icon-wrapper">
       <slot name="icon">
-        <Icon :name="icon" :size="40" class="empty-icon" />
+        <Icon :name="icon" :size="22" class="empty-icon" />
       </slot>
     </div>
 
@@ -13,7 +13,8 @@
       <slot name="action">
         <Button
           v-if="actionLabel"
-          variant="primary"
+          variant="secondary"
+          size="dense"
           :icon="actionIcon"
           @click="$emit('action')"
         >
@@ -59,27 +60,26 @@ defineEmits(['action']);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 64px;
-  height: 64px;
+  width: 48px;
+  height: 48px;
   border-radius: var(--radius-pill);
-  background-color: var(--color-subtle);
-  border: 1px solid var(--color-line);
-  color: var(--color-text-tertiary);
-  margin-bottom: var(--space-2);
+  background-color: var(--color-muted-fill);
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-1);
 }
 
 .empty-title {
   font-family: var(--font-sans);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--color-ink);
   margin: 0;
 }
 
 .empty-message {
-  font-size: var(--font-size-base);
-  color: var(--color-text-secondary);
-  max-width: 50ch;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  max-width: 48ch;
   margin: 0;
   line-height: var(--line-height-normal);
 }

@@ -48,7 +48,7 @@
       <template #cell-order_number="{ row }">
         <div class="order-id-cell">
           <span class="font-mono font-bold">{{ row.order_number }}</span>
-          <Badge :tone="row.channel === 'STAFF' ? 'neutral' : 'brand'" size="sm">
+          <Badge tone="neutral">
             {{ row.channel === 'STAFF' ? 'Comptoir' : 'En ligne' }}
           </Badge>
         </div>
@@ -79,7 +79,7 @@
 
       <!-- Fulfillment Type -->
       <template #cell-fulfillment_type="{ row }">
-        <Badge :tone="row.fulfillment_type === 'DELIVERY' ? 'accent' : 'neutral'">
+        <Badge tone="neutral">
           {{ row.fulfillment_type === 'DELIVERY' ? 'Livraison' : 'Retrait' }}
         </Badge>
       </template>

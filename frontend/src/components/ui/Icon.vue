@@ -22,8 +22,8 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  size: 18,
-  strokeWidth: 2,
+  size: 16,
+  strokeWidth: 1.75,
   spin: false,
 });
 

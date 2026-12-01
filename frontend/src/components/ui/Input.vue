@@ -3,6 +3,7 @@
     class="ui-input-wrapper"
     :class="[
       `size-${size}`,
+      `variant-${variant}`,
       { 'has-error': !!error, 'is-disabled': disabled, 'is-focused': isFocused }
     ]"
   >
@@ -21,6 +22,9 @@
       :disabled="disabled"
       :readonly="readonly"
       :required="required"
+      :min="min"
+      :max="max"
+      :step="step"
       class="ui-input-field"
       @input="onInput"
       @focus="isFocused = true"
@@ -55,9 +59,13 @@ interface Props {
   type?: string;
   placeholder?: string;
   size?: 'dense' | 'default' | 'touch';
+  variant?: 'default' | 'filled';
   disabled?: boolean;
   readonly?: boolean;
   required?: boolean;
+  min?: string | number;
+  max?: string | number;
+  step?: string | number;
   error?: boolean | string;
   prefixIcon?: string;
   suffixIcon?: string;
@@ -69,6 +77,7 @@ const props = withDefaults(defineProps<Props>(), {
   type: 'text',
   placeholder: '',
   size: 'default',
+  variant: 'default',
   disabled: false,
   readonly: false,
   required: false,
@@ -100,10 +109,25 @@ function clear() {
   align-items: center;
   width: 100%;
   background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-control);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
   overflow: hidden;
+}
+
+.ui-input-wrapper.variant-filled {
+  background-color: var(--color-muted-fill);
+  border-color: transparent;
+}
+
+.ui-input-wrapper.variant-filled:hover:not(.is-disabled):not(.is-focused) {
+  background-color: var(--color-hover);
+}
+
+.ui-input-wrapper.variant-filled.is-focused {
+  background-color: var(--color-surface);
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-ink);
 }
 
 .ui-input-wrapper.size-dense {
@@ -119,8 +143,8 @@ function clear() {
 }
 
 .ui-input-wrapper.is-focused {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 1px var(--color-accent);
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 1px var(--color-ink);
 }
 
 .ui-input-wrapper.has-error {

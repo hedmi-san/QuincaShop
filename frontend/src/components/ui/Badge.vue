@@ -22,11 +22,11 @@ withDefaults(defineProps<Props>(), {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 1px 6px;
-  font-family: var(--font-mono);
+  padding: 2px 8px;
+  font-family: var(--font-sans);
   font-size: var(--font-size-xs);
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1.25;
   border-radius: var(--radius-sm);
   white-space: nowrap;
 }

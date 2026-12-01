@@ -1,271 +1,235 @@
 <template>
   <div class="admin-factures-page">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Facturation & Documents Fiscaux</h1>
-        <p class="page-subtitle">Gestion des factures certified, bons de livraison, proformas et droits de timbre fiscal.</p>
-      </div>
-      <div class="header-actions">
-        <button @click="showCreateModal = true" class="btn btn-primary">
-          + Émettre une Facture
-        </button>
-      </div>
-    </div>
+    <PageHeader
+      title="Factures & avoirs"
+      subtitle="Gestion des factures fiscales, bons de livraison, proformas et droits de timbre."
+    >
+      <template #actions>
+        <Button variant="secondary" size="dense" icon="refresh-cw" @click="loadFactures(financeStore.meta.page)">
+          Actualiser
+        </Button>
+        <Button variant="primary" size="dense" icon="plus" @click="openCreateModal">
+          Émettre un document
+        </Button>
+      </template>
+    </PageHeader>
 
-    <!-- Filters -->
-    <div class="filters-card">
-      <div class="search-box">
-        <input
-          type="text"
-          v-model="searchQuery"
-          placeholder="Rechercher N° Facture, Client, N° Commande..."
-          class="form-control"
-          @keyup.enter="handleSearch"
-        />
-        <button class="btn btn-secondary" @click="handleSearch">Rechercher</button>
-      </div>
+    <FilterBar
+      :search="searchQuery"
+      search-placeholder="Rechercher N° document, client, commande..."
+      :filters="filterChips"
+      :show-reset="Boolean(searchQuery || selectedType !== 'ALL')"
+      @update:search="onSearchUpdate"
+      @select-chip="setTypeFilter"
+      @reset="resetFilters"
+    />
 
-      <div class="filter-pills">
-        <button
-          v-for="t in typeFilters"
-          :key="t.value"
-          :class="['filter-pill', { active: selectedType === t.value }]"
-          @click="setTypeFilter(t.value)"
-        >
-          {{ t.label }}
-        </button>
-      </div>
-    </div>
+    <DataTable
+      :columns="columns"
+      :data="financeStore.factures"
+      :loading="financeStore.loading"
+      :current-page="financeStore.meta.page"
+      :total-pages="financeStore.meta.totalPages"
+      :total-count="financeStore.meta.total"
+      empty-title="Aucun document fiscal trouvé"
+      empty-message="Ajustez vos filtres ou émettez un nouveau document depuis une commande."
+      empty-action-label="Émettre un document"
+      @page-change="changePage"
+      @empty-action="openCreateModal"
+    >
+      <template #cell-facture_number="{ row }">
+        <span class="doc-number font-mono">{{ row.facture_number }}</span>
+      </template>
 
-    <!-- Factures Table -->
-    <div class="factures-card">
-      <div v-if="financeStore.loading" class="loading-state">
-        <div class="spinner"></div>
-        <p>Chargement des documents...</p>
-      </div>
+      <template #cell-doc_type="{ row }">
+        <Badge tone="neutral">{{ getDocTypeLabel(row.doc_type) }}</Badge>
+      </template>
 
-      <div v-else-if="financeStore.factures.length === 0" class="empty-state">
-        <div class="empty-icon">📁</div>
-        <h3>Aucun document fiscal trouvé</h3>
-        <p>Ajustez vos filtres ou émettez une nouvelle facture depuis une commande.</p>
-      </div>
+      <template #cell-created_at="{ row }">
+        <DateTime :value="row.created_at" />
+      </template>
 
-      <div v-else class="table-responsive">
-        <table class="factures-table">
-          <thead>
-            <tr>
-              <th>N° Document</th>
-              <th>Type</th>
-              <th>Date</th>
-              <th>Client</th>
-              <th>Commande</th>
-              <th>Règlement</th>
-              <th>Montant HT</th>
-              <th>Timbre</th>
-              <th>Total TTC</th>
-              <th>Statut</th>
-              <th style="min-width: 160px;">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="f in financeStore.factures" :key="f.id">
-              <td class="font-weight-bold doc-num">
-                {{ f.facture_number }}
-              </td>
-              <td>
-                <span class="type-badge">{{ getDocTypeLabel(f.doc_type) }}</span>
-              </td>
-              <td>{{ formatDate(f.created_at) }}</td>
-              <td>
-                <div class="client-name">{{ f.client_name }}</div>
-                <div class="client-code">{{ f.client_code }}</div>
-              </td>
-              <td>
-                <span class="order-badge">{{ f.order_number }}</span>
-              </td>
-              <td>
-                <span class="pay-badge">{{ getPaymentLabel(f.payment_mode) }}</span>
-              </td>
-              <td>{{ formatCurrency(f.total_ht) }}</td>
-              <td>{{ f.timbre > 0 ? formatCurrency(f.timbre) : '-' }}</td>
-              <td class="price-cell font-weight-bold">
-                {{ formatCurrency(f.total_ttc) }}
-              </td>
-              <td>
-                <span :class="['status-badge', f.status === 'ISSUED' ? 'status-issued' : 'status-voided']">
-                  {{ f.status === 'ISSUED' ? 'Valide' : 'Annulée' }}
-                </span>
-              </td>
-              <td>
-                <div class="action-btn-group">
-                  <router-link :to="`/portal/me/factures/${f.id}`" class="btn btn-sm btn-outline">
-                    👁️ Voir / Imprimer
-                  </router-link>
-                  <button
-                    v-if="f.status === 'ISSUED'"
-                    @click="openVoidModal(f)"
-                    class="btn btn-sm btn-outline-danger"
-                    title="Annuler cette facture"
-                  >
-                    Annuler
-                  </button>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <template #cell-client_name="{ row }">
+        <div class="client-cell">
+          <span class="client-name"><bdi dir="auto">{{ row.client_name }}</bdi></span>
+          <span v-if="row.client_code" class="client-code font-mono">{{ row.client_code }}</span>
+        </div>
+      </template>
 
-      <!-- Pagination -->
-      <div v-if="financeStore.meta.totalPages > 1" class="pagination">
-        <button
-          class="btn btn-sm"
-          :disabled="financeStore.meta.page <= 1"
-          @click="changePage(financeStore.meta.page - 1)"
-        >
-          ← Précédent
-        </button>
-        <span>Page {{ financeStore.meta.page }} sur {{ financeStore.meta.totalPages }}</span>
-        <button
-          class="btn btn-sm"
-          :disabled="financeStore.meta.page >= financeStore.meta.totalPages"
-          @click="changePage(financeStore.meta.page + 1)"
-        >
-          Suivant →
-        </button>
-      </div>
-    </div>
+      <template #cell-order_number="{ row }">
+        <span class="order-ref font-mono">{{ row.order_number || 'Non renseigné' }}</span>
+      </template>
+
+      <template #cell-payment_mode="{ row }">
+        <Badge tone="neutral">{{ getPaymentLabel(row.payment_mode) }}</Badge>
+      </template>
+
+      <template #cell-total_ht="{ row }">
+        <Money :amount="row.total_ht" />
+      </template>
+
+      <template #cell-timbre="{ row }">
+        <Money v-if="Number(row.timbre) > 0" :amount="row.timbre" />
+        <span v-else class="text-muted">—</span>
+      </template>
+
+      <template #cell-total_ttc="{ row }">
+        <span class="total-strong">
+          <Money :amount="row.total_ttc" />
+        </span>
+      </template>
+
+      <template #cell-status="{ row }">
+        <StatusPill :status="row.status" />
+      </template>
+
+      <template #cell-actions="{ row }">
+        <div class="row-actions">
+          <Button
+            variant="secondary"
+            size="dense"
+            icon="printer"
+            @click="goToFacture(row.id)"
+          >
+            Voir
+          </Button>
+          <Button
+            v-if="row.status === 'ISSUED'"
+            variant="ghost"
+            size="dense"
+            icon="ban"
+            icon-only
+            aria-label="Annuler la facture"
+            title="Annuler la facture"
+            @click="openVoidModal(row)"
+          />
+        </div>
+      </template>
+    </DataTable>
 
     <!-- Create Facture Modal -->
-    <div v-if="showCreateModal" class="modal-backdrop" @click.self="showCreateModal = false">
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <h3>Émettre un Document Fiscal</h3>
-          <button @click="showCreateModal = false" class="modal-close">✕</button>
+    <Modal
+      :open="showCreateModal"
+      title="Émettre un document fiscal"
+      max-width="md"
+      @close="showCreateModal = false"
+    >
+      <form id="create-facture-form" class="modal-form" @submit.prevent="handleCreateFacture">
+        <FormField
+          label="Numéro ID de la commande"
+          required
+          helper="Identifiant numérique de la commande confirmée à facturer"
+        >
+          <Input
+            v-model="createForm.orderId"
+            type="number"
+            min="1"
+            required
+            placeholder="Ex : 5"
+          />
+        </FormField>
+
+        <div class="form-row">
+          <FormField label="Type de document" required>
+            <Select v-model="createForm.docType" :options="docTypeOptions" />
+          </FormField>
+
+          <FormField label="Mode de règlement" required>
+            <Select v-model="createForm.paymentMode" :options="paymentModeOptions" />
+          </FormField>
         </div>
-        <form @submit.prevent="handleCreateFacture" class="modal-body">
-          <div class="form-group">
-            <label>ID de la Commande *</label>
-            <input
-              type="number"
-              v-model.number="createForm.orderId"
-              required
-              placeholder="Ex: 5"
-              class="form-control"
-            />
-            <small class="text-muted">Numéro ID de la commande dans le système</small>
-          </div>
 
-          <div class="form-group">
-            <label>Type de document fiscal *</label>
-            <select v-model="createForm.docType" class="form-control">
-              <option value="FACTURE">Facture Fiscale Officielle</option>
-              <option value="BON_LIVRAISON">Bon de Livraison (BL)</option>
-              <option value="PROFORMA">Facture Proforma</option>
-            </select>
-          </div>
+        <FormField label="Mode de transport">
+          <Input
+            v-model="createForm.transportMode"
+            placeholder="Ex : Camionnette, retrait comptoir..."
+          />
+        </FormField>
 
-          <div class="form-group">
-            <label>Mode de règlement *</label>
-            <select v-model="createForm.paymentMode" class="form-control">
-              <option value="ON_CREDIT">À Crédit (Encours client)</option>
-              <option value="ESPECE">Espèces (Soumis au droit de timbre fiscal 1%)</option>
-              <option value="CHEQUE">Chèque</option>
-              <option value="VIREMENT">Virement Bancaire</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label>Mode de Transport (optionnel)</label>
-            <input
-              type="text"
-              v-model="createForm.transportMode"
-              placeholder="Ex: Camionnette, Retrait Comptoir..."
-              class="form-control"
-            />
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label>Matricule Camion</label>
-              <input type="text" v-model="createForm.truckNumber" placeholder="01234-116-16" class="form-control" />
-            </div>
-            <div class="form-group">
-              <label>Nom du Chauffeur</label>
-              <input type="text" v-model="createForm.driverName" placeholder="M. Haddad" class="form-control" />
-            </div>
-          </div>
-
-          <div v-if="createError" class="alert alert-danger">{{ createError }}</div>
-
-          <div class="modal-footer">
-            <button type="button" @click="showCreateModal = false" class="btn btn-secondary">Annuler</button>
-            <button type="submit" class="btn btn-primary" :disabled="submitting">
-              <span v-if="submitting">Émission en cours...</span>
-              <span v-else>Valider & Émettre</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <!-- Void Modal -->
-    <div v-if="factureToVoid" class="modal-backdrop" @click.self="factureToVoid = null">
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <h3>Annuler la Facture {{ factureToVoid.facture_number }}</h3>
-          <button @click="factureToVoid = null" class="modal-close">✕</button>
+        <div class="form-row">
+          <FormField label="Matricule véhicule">
+            <Input v-model="createForm.truckNumber" placeholder="01234-116-16" />
+          </FormField>
+          <FormField label="Nom du chauffeur">
+            <Input v-model="createForm.driverName" placeholder="M. Haddad" />
+          </FormField>
         </div>
-        <div class="modal-body">
-          <p>
-            Conformément à la législation algérienne, les factures ne peuvent pas être effacées. L'annulation marquera le document comme <strong>ANNULÉ</strong> et émettra automatiquement un <strong>Avoir (Crédit)</strong> dans le sous-livre client.
-          </p>
-          <div class="form-group">
-            <label>Motif obligatoire d'annulation :</label>
-            <input
-              type="text"
-              v-model="voidReasonInput"
-              placeholder="Ex: Erreur de raison sociale, remplacée par FAC-2026-..."
-              class="form-control"
-              required
-            />
-          </div>
-          <div v-if="voidError" class="alert alert-danger">{{ voidError }}</div>
+
+        <div v-if="createError" class="form-error-banner">
+          <Icon name="alert-circle" :size="16" />
+          <span>{{ createError }}</span>
         </div>
-        <div class="modal-footer">
-          <button @click="factureToVoid = null" class="btn btn-secondary">Conserver la facture</button>
-          <button
-            @click="handleConfirmVoid"
-            class="btn btn-danger"
-            :disabled="!voidReasonInput.trim() || submitting"
-          >
-            <span v-if="submitting">Annulation...</span>
-            <span v-else>Confirmer l'Annulation</span>
-          </button>
-        </div>
-      </div>
-    </div>
+      </form>
+
+      <template #footer>
+        <Button variant="secondary" @click="showCreateModal = false">Annuler</Button>
+        <Button
+          type="submit"
+          form="create-facture-form"
+          variant="primary"
+          :loading="submitting"
+          :disabled="!createForm.orderId"
+        >
+          Émettre le document
+        </Button>
+      </template>
+    </Modal>
+
+    <!-- Void Confirmation Dialog -->
+    <ConfirmDialog
+      :open="Boolean(factureToVoid)"
+      title="Annuler la facture"
+      message="Conformément à la réglementation algérienne, les factures ne peuvent pas être supprimées. L'annulation marquera le document comme annulé et générera automatiquement un avoir dans le grand livre client."
+      :entity-name="factureToVoid?.facture_number"
+      confirm-label="Confirmer l'annulation"
+      cancel-label="Conserver la facture"
+      require-reason
+      reason-label="Motif obligatoire d'annulation"
+      reason-placeholder="Ex : Erreur de raison sociale, remplacée par une nouvelle facture..."
+      is-destructive
+      :loading="submitting"
+      @confirm="handleConfirmVoid"
+      @cancel="factureToVoid = null"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { useFinanceStore, Facture } from '../../stores/finance.store';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { useFinanceStore, type Facture } from '../../stores/finance.store';
+import {
+  PageHeader,
+  FilterBar,
+  DataTable,
+  Button,
+  Badge,
+  StatusPill,
+  Money,
+  DateTime,
+  Modal,
+  ConfirmDialog,
+  FormField,
+  Input,
+  Select,
+  Icon,
+  type TableColumn,
+  type FilterChip,
+} from '../../components/ui';
 
 const router = useRouter();
 const financeStore = useFinanceStore();
 
 const searchQuery = ref('');
 const selectedType = ref('ALL');
+let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
 const showCreateModal = ref(false);
 const submitting = ref(false);
 const createError = ref<string | null>(null);
 
 const createForm = ref({
-  orderId: undefined as number | undefined,
+  orderId: '' as string | number,
   docType: 'FACTURE' as 'FACTURE' | 'PROFORMA' | 'BON_LIVRAISON',
   paymentMode: 'ON_CREDIT',
   transportMode: 'CAMIONNETTE',
@@ -274,36 +238,78 @@ const createForm = ref({
 });
 
 const factureToVoid = ref<Facture | null>(null);
-const voidReasonInput = ref('');
-const voidError = ref<string | null>(null);
+
+const columns: TableColumn[] = [
+  { key: 'facture_number', label: 'N° document', role: 'id' },
+  { key: 'doc_type', label: 'Type', role: 'status' },
+  { key: 'created_at', label: 'Date', role: 'id' },
+  { key: 'client_name', label: 'Client', role: 'text' },
+  { key: 'order_number', label: 'Commande', role: 'id' },
+  { key: 'payment_mode', label: 'Règlement', role: 'status' },
+  { key: 'total_ht', label: 'Montant HT', role: 'numeric' },
+  { key: 'timbre', label: 'Timbre', role: 'numeric' },
+  { key: 'total_ttc', label: 'Total TTC', role: 'numeric' },
+  { key: 'status', label: 'Statut', role: 'status' },
+  { key: 'actions', label: 'Actions', role: 'actions' },
+];
 
 const typeFilters = [
-  { value: 'ALL', label: 'Toutes' },
-  { value: 'FACTURE', label: 'Factures Fiscales' },
-  { value: 'BON_LIVRAISON', label: 'Bons de Livraison' },
+  { value: 'ALL', label: 'Tous' },
+  { value: 'FACTURE', label: 'Factures fiscales' },
+  { value: 'BON_LIVRAISON', label: 'Bons de livraison' },
   { value: 'PROFORMA', label: 'Proformas' },
+];
+
+const filterChips = computed<FilterChip[]>(() =>
+  typeFilters.map((t) => ({
+    id: t.value,
+    label: t.label,
+    active: selectedType.value === t.value,
+  }))
+);
+
+const docTypeOptions = [
+  { value: 'FACTURE', label: 'Facture fiscale officielle' },
+  { value: 'BON_LIVRAISON', label: 'Bon de livraison (BL)' },
+  { value: 'PROFORMA', label: 'Facture proforma' },
+];
+
+const paymentModeOptions = [
+  { value: 'ON_CREDIT', label: 'À crédit (encours client)' },
+  { value: 'ESPECE', label: 'Espèces (soumis au timbre fiscal)' },
+  { value: 'CHEQUE', label: 'Chèque' },
+  { value: 'VIREMENT', label: 'Virement bancaire' },
 ];
 
 function getDocTypeLabel(type: string): string {
   switch (type) {
-    case 'FACTURE': return 'Facture';
-    case 'BON_LIVRAISON': return 'B.L.';
-    case 'PROFORMA': return 'Proforma';
-    default: return type;
+    case 'FACTURE':
+      return 'Facture';
+    case 'BON_LIVRAISON':
+      return 'B.L.';
+    case 'PROFORMA':
+      return 'Proforma';
+    default:
+      return type;
   }
 }
 
 function getPaymentLabel(mode: string): string {
   switch (mode) {
     case 'ESPECE':
-    case 'CASH': return 'Espèces';
+    case 'CASH':
+      return 'Espèces';
     case 'CHEQUE':
-    case 'CHECK': return 'Chèque';
+    case 'CHECK':
+      return 'Chèque';
     case 'VIREMENT':
-    case 'TRANSFER': return 'Virement';
+    case 'TRANSFER':
+      return 'Virement';
     case 'ON_CREDIT':
-    case 'A_CREDIT': return 'À Crédit';
-    default: return mode;
+    case 'A_CREDIT':
+      return 'À crédit';
+    default:
+      return mode || 'Non renseigné';
   }
 }
 
@@ -312,12 +318,16 @@ async function loadFactures(page = 1) {
     page,
     pageSize: 25,
     docType: selectedType.value === 'ALL' ? undefined : selectedType.value,
-    search: searchQuery.value || undefined,
+    search: searchQuery.value.trim() || undefined,
   });
 }
 
-function handleSearch() {
-  loadFactures(1);
+function onSearchUpdate(val: string) {
+  searchQuery.value = val;
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    loadFactures(1);
+  }, 300);
 }
 
 function setTypeFilter(t: string) {
@@ -325,17 +335,33 @@ function setTypeFilter(t: string) {
   loadFactures(1);
 }
 
+function resetFilters() {
+  searchQuery.value = '';
+  selectedType.value = 'ALL';
+  loadFactures(1);
+}
+
 function changePage(p: number) {
   loadFactures(p);
 }
 
+function goToFacture(id: number) {
+  router.push(`/portal/me/factures/${id}`);
+}
+
+function openCreateModal() {
+  createError.value = null;
+  showCreateModal.value = true;
+}
+
 async function handleCreateFacture() {
-  if (!createForm.value.orderId) return;
+  const numericOrderId = Number(createForm.value.orderId);
+  if (!numericOrderId || numericOrderId <= 0) return;
   createError.value = null;
   submitting.value = true;
 
   try {
-    const doc = await financeStore.createFactureFromOrder(createForm.value.orderId, {
+    const doc = await financeStore.createFactureFromOrder(numericOrderId, {
       docType: createForm.value.docType,
       paymentMode: createForm.value.paymentMode,
       transportMode: createForm.value.transportMode || undefined,
@@ -343,6 +369,7 @@ async function handleCreateFacture() {
       driverName: createForm.value.driverName || undefined,
     });
     showCreateModal.value = false;
+    createForm.value.orderId = '';
     await loadFactures(1);
     router.push(`/portal/me/factures/${doc.id}`);
   } catch (err: any) {
@@ -354,21 +381,18 @@ async function handleCreateFacture() {
 
 function openVoidModal(f: Facture) {
   factureToVoid.value = f;
-  voidReasonInput.value = '';
-  voidError.value = null;
 }
 
-async function handleConfirmVoid() {
-  if (!factureToVoid.value || !voidReasonInput.value.trim()) return;
-  voidError.value = null;
+async function handleConfirmVoid(reason: string) {
+  if (!factureToVoid.value || !reason.trim()) return;
   submitting.value = true;
 
   try {
-    await financeStore.voidFacture(factureToVoid.value.id, voidReasonInput.value.trim());
+    await financeStore.voidFacture(factureToVoid.value.id, reason.trim());
     factureToVoid.value = null;
     await loadFactures(financeStore.meta.page);
   } catch (err: any) {
-    voidError.value = err.message || 'Erreur lors de l’annulation.';
+    console.error('Void facture failed', err);
   } finally {
     submitting.value = false;
   }
@@ -381,270 +405,78 @@ onMounted(() => {
 
 <style scoped>
 .admin-factures-page {
-  padding: 1.5rem;
-}
-
-.page-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  flex-wrap: wrap;
-  gap: 1rem;
+  flex-direction: column;
 }
 
-.page-title {
-  font-size: 1.75rem;
-  font-weight: 700;
-  margin: 0;
-}
-
-.page-subtitle {
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  margin: 0.25rem 0 0;
-}
-
-.filters-card {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  padding: 1.25rem;
-  margin-bottom: 1.5rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-
-.search-box {
-  display: flex;
-  gap: 0.5rem;
-  max-width: 400px;
-  width: 100%;
-}
-
-.filter-pills {
-  display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.filter-pill {
-  background: #f1f5f9;
-  border: none;
-  padding: 0.4rem 0.8rem;
-  border-radius: 6px;
-  font-size: 0.825rem;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  font-weight: 500;
-  transition: all 0.2s ease;
-}
-
-.filter-pill.active {
-  background: var(--color-primary);
-  color: white;
-}
-
-.factures-card {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  overflow: hidden;
-}
-
-.factures-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.factures-table th {
-  padding: 0.875rem 1rem;
-  background: #f8fafc;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-}
-
-.factures-table td {
-  padding: 1rem;
-  border-bottom: 1px solid var(--color-border);
-  font-size: 0.875rem;
-  vertical-align: middle;
-}
-
-.font-weight-bold {
+.doc-number {
   font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
 }
 
-.doc-num {
-  color: var(--color-text);
-}
-
-.type-badge {
-  background: #f1f5f9;
-  color: #475569;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 0.775rem;
-  font-weight: 600;
+.client-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .client-name {
-  font-weight: 600;
-  color: var(--color-text);
+  font-weight: 500;
+  color: var(--color-ink);
 }
 
 .client-code {
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
-.order-badge {
-  font-family: monospace;
-  font-size: 0.8rem;
-  color: #2563eb;
+.order-ref {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
 }
 
-.pay-badge {
-  font-size: 0.775rem;
-  color: #64748b;
-  background: #f8fafc;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-.price-cell {
-  color: var(--color-primary);
-  font-size: 0.95rem;
-}
-
-.status-badge {
-  padding: 3px 8px;
-  border-radius: 20px;
-  font-size: 0.75rem;
+.total-strong {
   font-weight: 600;
+  color: var(--color-ink);
 }
 
-.status-issued { background: #dcfce7; color: #15803d; }
-.status-voided { background: #fee2e2; color: #b91c1c; }
-
-.action-btn-group {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.btn-outline-danger {
-  border: 1px solid #ef4444;
-  color: #ef4444;
-  background: transparent;
-}
-
-.btn-outline-danger:hover {
-  background: #fef2f2;
-}
-
-.pagination {
-  display: flex;
-  justify-content: space-between;
+.row-actions {
+  display: inline-flex;
   align-items: center;
-  padding: 1rem 1.5rem;
-  border-top: 1px solid var(--color-border);
-  font-size: 0.875rem;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
 
-.loading-state,
-.empty-state {
-  text-align: center;
-  padding: 4rem 2rem;
-}
-
-.empty-icon {
-  font-size: 3rem;
-  margin-bottom: 1rem;
-}
-
-/* Modals */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+.modal-form {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal-dialog {
-  background: white;
-  border-radius: 12px;
-  max-width: 520px;
-  width: 90%;
-  max-height: 90vh;
-  overflow-y: auto;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.modal-header h3 {
-  margin: 0;
-  font-size: 1.2rem;
-}
-
-.modal-close {
-  background: none;
-  border: none;
-  font-size: 1.25rem;
-  cursor: pointer;
-}
-
-.modal-body {
-  padding: 1.5rem;
-}
-
-.form-group {
-  margin-bottom: 1rem;
-}
-
-.form-group label {
-  display: block;
-  font-size: 0.825rem;
-  font-weight: 600;
-  margin-bottom: 0.35rem;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 1rem;
+  gap: var(--space-3);
 }
 
-.modal-footer {
+.form-error-banner {
   display: flex;
-  justify-content: flex-end;
-  gap: 0.75rem;
-  margin-top: 1.5rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
+  font-size: var(--font-size-sm);
 }
 
-.alert-danger {
-  background: #fee2e2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
-  padding: 0.75rem 1rem;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  margin-top: 1rem;
+@media (max-width: 640px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
-

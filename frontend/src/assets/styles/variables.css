@@ -1,63 +1,73 @@
 :root {
   /* ==========================================================================
-     QUINCASHOP INDUSTRIAL DESIGN TOKENS
+     QUINCASHOP DESIGN TOKENS — ERPNEXT / FRAPPE DESK INSPIRED
      Single Source of Truth — UI Contract Compliant
      ========================================================================== */
 
   /* --------------------------------------------------------------------------
-     1. Named Color Roles (From Logo: Cast Iron Navy + Cadmium Amber)
+     1. Named Color Roles (Calm, Minimalist, High-Contrast Workspace)
      -------------------------------------------------------------------------- */
-  --color-ink: #0f172a;               /* Primary deep slate / dark ink text */
-  --color-surface: #ffffff;           /* Base surface for cards, dialogs, inputs */
-  --color-subtle: #f8fafc;            /* Neutral subtle backdrop, table stripes */
-  --color-line: #e2e8f0;              /* Machined borders and grid dividers */
-  --color-line-strong: #cbd5e1;       /* Focused / active element borders */
-  --color-brand: #12161a;             /* Dark industrial anchor (sidebar, dark header) */
-  --color-brand-hover: #1e252d;
-  --color-accent: #d97706;            /* Cadmium amber safety accent (CTAs, alerts) */
-  --color-accent-hover: #b45309;
-  --color-accent-subtle: #fffbeb;
-  --color-accent-border: #fde68a;
+  --color-ink: #171717;               /* Deep neutral charcoal ink */
+  --color-surface: #ffffff;           /* Pure crisp white canvas & cards */
+  --color-subtle: #f8f8f8;            /* Soft neutral sidebar & subtle fills */
+  --color-muted-fill: #f3f3f3;        /* Flat control fill (filters, icon circles) */
+  --color-hover: #efefef;             /* Quiet hover wash for subtle controls */
+  --color-line: #ededed;              /* Crisp hairline borders & dividers */
+  --color-line-strong: #d4d4d4;       /* Interactive & active border */
+
+  --color-brand: #171717;             /* Primary solid charcoal action CTA */
+  --color-brand-hover: #2e2e2e;
+  --color-brand-active: #0a0a0a;
+
+  --color-accent: #171717;            /* Calm primary focus & active indicator */
+  --color-accent-hover: #2e2e2e;
+  --color-accent-subtle: #f3f3f3;
+  --color-accent-border: #d4d4d4;
 
   /* Text Roles */
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #475569;
-  --color-text-muted: #64748b;
-  --color-text-tertiary: #94a3b8;
+  --color-text-primary: #171717;
+  --color-text-secondary: #525252;
+  --color-text-muted: #737373;
+  --color-text-tertiary: #999999;
   --color-text-inverse: #ffffff;
 
   /* --------------------------------------------------------------------------
      2. Semantic Alert Roles & Tinted Backgrounds (Contrast >= 4.5:1)
      -------------------------------------------------------------------------- */
   /* Success (Delivered, Active, Paid, Validated) */
-  --color-success: #15803d;
-  --color-success-tint: #f0fdf4;
-  --color-success-border: #bbf7d0;
-  --color-success-text: #166534;
+  --color-success: #16794c;
+  --color-success-tint: #eefbf3;
+  --color-success-border: #c5ebd4;
+  --color-success-text: #146340;
 
   /* Warning (Pending, Low Stock, Preparing, Credit Note) */
   --color-warning: #b45309;
-  --color-warning-tint: #fffbeb;
-  --color-warning-border: #fde68a;
-  --color-warning-text: #92400e;
+  --color-warning-tint: #fff8eb;
+  --color-warning-border: #f8dfa9;
+  --color-warning-text: #8f4106;
 
   /* Danger (Rejected, Suspended, Voided, Overdue) */
-  --color-danger: #b91c1c;
+  --color-danger: #c42828;
   --color-danger-tint: #fef2f2;
   --color-danger-border: #fecaca;
-  --color-danger-text: #991b1b;
+  --color-danger-text: #9f1d1d;
+  --color-danger-hover-tint: #fee2e2;
+  --color-danger-hover-border: #fca5a5;
 
   /* Info / Neutral Reference */
-  --color-info: #0369a1;
-  --color-info-tint: #f0f9ff;
-  --color-info-border: #bae6fd;
-  --color-info-text: #075985;
+  --color-info: #0c63a5;
+  --color-info-tint: #f0f7ff;
+  --color-info-border: #c7e1fa;
+  --color-info-text: #094d82;
 
   /* Neutral Status */
-  --color-neutral: #475569;
-  --color-neutral-tint: #f1f5f9;
-  --color-neutral-border: #e2e8f0;
-  --color-neutral-text: #334155;
+  --color-neutral: #525252;
+  --color-neutral-tint: #f3f3f3;
+  --color-neutral-border: #e5e5e5;
+  --color-neutral-text: #383838;
+
+  /* Overlays & Scrims */
+  --color-backdrop: rgba(23, 23, 23, 0.42);
 
   /* --------------------------------------------------------------------------
      3. Spacing Scale (4, 8, 12, 16, 24, 32, 48)
@@ -79,8 +89,8 @@
   --radius-pill: 999px;
 
   /* Compatibility aliases */
-  --radius-xs: 2px;
-  --radius-sm: 4px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-xl: 16px;
@@ -105,7 +115,7 @@
   --font-size-2xl: 24px;
   --font-size-3xl: 28px;
 
-  --font-sans: 'Barlow', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 
   --line-height-tight: 1.25;
@@ -113,11 +123,15 @@
   --line-height-relaxed: 1.5;
 
   /* --------------------------------------------------------------------------
-     7. Elevation & Shadows (2 Levels + Modal)
+     7. Elevation, Shadows & Motion (Minimal Frappe Desk Elevation)
      -------------------------------------------------------------------------- */
-  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
-  --shadow-dialog: 0 20px 25px -5px rgba(15, 23, 42, 0.15), 0 8px 10px -6px rgba(15, 23, 42, 0.05);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.07);
+  --shadow-dialog: 0 20px 32px -8px rgba(0, 0, 0, 0.14), 0 4px 12px -4px rgba(0, 0, 0, 0.06);
+
+  --transition-fast: 140ms cubic-bezier(0.2, 0, 0, 1);
+  --transition-normal: 200ms cubic-bezier(0.2, 0, 0, 1);
 
   /* --------------------------------------------------------------------------
      8. Z-Index Scale
@@ -130,10 +144,12 @@
   --z-modal: 50;
   --z-toast: 100;
 
-  /* Legacy variable mappings for backward compatibility during migration */
+  /* Compatibility mappings */
   --color-primary: var(--color-ink);
   --color-bg: var(--color-surface);
   --color-bg-subtle: var(--color-subtle);
   --color-border: var(--color-line);
+  --color-border-dark: var(--color-line-strong);
+  --padding-card: var(--space-5);
+  --spacing-md: var(--space-4);
 }
-

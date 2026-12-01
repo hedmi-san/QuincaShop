@@ -1,13 +1,13 @@
 <template>
-  <dl class="ui-key-value-list" :class="{ 'is-dense': dense }">
+  <dl class="ui-key-value-list" :class="[{ 'is-dense': dense }, columns === 2 ? 'cols-2' : '']">
     <div
-      v-for="item in items"
-      :key="item.key"
+      v-for="(item, idx) in items"
+      :key="item.key || item.label || idx"
       class="kv-item"
     >
       <dt class="kv-key">{{ item.label }}</dt>
-      <dd class="kv-value">
-        <slot :name="`value-${item.key}`" :value="item.value">
+      <dd class="kv-value" :class="{ 'font-mono': item.mono }" :dir="item.dir">
+        <slot :name="`value-${item.key || idx}`" :value="item.value">
           <span v-if="isEmpty(item.value)" class="unspecified-label">
             Non renseigné
           </span>
@@ -20,18 +20,22 @@
 
 <script setup lang="ts">
 export interface KeyValueItem {
-  key: string;
+  key?: string;
   label: string;
   value?: any;
+  mono?: boolean;
+  dir?: 'ltr' | 'rtl' | 'auto';
 }
 
 interface Props {
   items: KeyValueItem[];
   dense?: boolean;
+  columns?: 1 | 2;
 }
 
 withDefaults(defineProps<Props>(), {
   dense: false,
+  columns: 1,
 });
 
 function isEmpty(val: any) {
@@ -46,6 +50,12 @@ function isEmpty(val: any) {
   width: 100%;
   margin: 0;
   border-top: 1px solid var(--color-line);
+}
+
+.ui-key-value-list.cols-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-5);
 }
 
 .kv-item {

@@ -3,19 +3,22 @@
     <div class="container">
       <!-- Toolbar (Hidden on print) -->
       <div class="doc-toolbar no-print">
-        <router-link to="/portal/me/factures" class="btn btn-secondary">
-          ← Retour aux factures
-        </router-link>
+        <Button variant="secondary" size="dense" icon="arrow-left" @click="router.push('/portal/me/factures')">
+          Retour aux factures
+        </Button>
         <div class="toolbar-actions">
-          <button @click="handlePrint" class="btn btn-primary">
-            🖨️ Imprimer le Document (A4)
-          </button>
+          <Button variant="primary" size="dense" icon="printer" @click="handlePrint">
+            Imprimer le document (A4)
+          </Button>
         </div>
       </div>
 
       <!-- Voided Watermark/Banner if VOIDED -->
       <div v-if="facture?.status === 'VOIDED'" class="voided-banner no-print">
-        <strong>⚠️ DOCUMENT FISCAL ANNULÉ</strong>
+        <div class="voided-title">
+          <Icon name="alert-triangle" :size="16" />
+          <strong>Document fiscal annulé</strong>
+        </div>
         <p>Ce document a été annulé le {{ formatDate(facture.voided_at!) }}. Motif : {{ facture.void_reason }}</p>
       </div>
 
@@ -191,11 +194,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
-import { useFinanceStore, Facture } from '../../stores/finance.store';
+import { useRoute, useRouter } from 'vue-router';
+import { useFinanceStore, type Facture } from '../../stores/finance.store';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { Button, Icon } from '../../components/ui';
 
 const route = useRoute();
+const router = useRouter();
 const financeStore = useFinanceStore();
 
 const facture = computed<Facture | null>(() => financeStore.currentFacture);
