@@ -57,6 +57,8 @@ defineProps<Props>();
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
 }
 
 .header-breadcrumbs {
@@ -115,7 +117,7 @@ defineProps<Props>();
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 80ch;
+  max-width: 100%;
 }
 
 .header-actions {

@@ -833,6 +833,13 @@ onMounted(async () => {
   display: flex;
   gap: var(--space-2);
   border-bottom: 1px solid var(--color-line);
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+}
+
+.tabs-nav-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-btn {
