@@ -19,96 +19,61 @@
       </template>
     </PageHeader>
 
-    <!-- KPI Metric Cards Grid -->
+    <!-- ERPNext KPI Number Cards Grid -->
     <div class="kpis-grid">
-      <Card class="kpi-card">
-        <div class="kpi-content">
-          <div class="kpi-icon-wrapper tone-neutral">
-            <Icon name="boxes" :size="22" />
-          </div>
-          <div class="kpi-data">
-            <span class="kpi-label">Références (SKU)</span>
-            <span class="kpi-value font-mono">{{ kpis.totalSkus }}</span>
-          </div>
-        </div>
-      </Card>
-
-      <Card class="kpi-card">
-        <div class="kpi-content">
-          <div class="kpi-icon-wrapper tone-info">
-            <Icon name="package-check" :size="22" />
-          </div>
-          <div class="kpi-data">
-            <span class="kpi-label">Unités Physiques</span>
-            <span class="kpi-value font-mono">{{ kpis.totalUnits.toLocaleString('fr-FR') }}</span>
-          </div>
-        </div>
-      </Card>
-
-      <Card v-if="authStore.isAdmin && kpis.totalValuation !== null" class="kpi-card">
-        <div class="kpi-content">
-          <div class="kpi-icon-wrapper tone-brand">
-            <Icon name="coins" :size="22" />
-          </div>
-          <div class="kpi-data">
-            <span class="kpi-label">Valorisation Achat HT</span>
-            <div class="kpi-value-money">
-              <Money :amount="kpis.totalValuation" />
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      <Card class="kpi-card">
-        <div class="kpi-content">
-          <div class="kpi-icon-wrapper tone-warning">
-            <Icon name="alert-triangle" :size="22" />
-          </div>
-          <div class="kpi-data">
-            <span class="kpi-label">Alertes Stock Bas</span>
-            <span class="kpi-value font-mono" :class="{ 'text-warning': kpis.lowStockCount > 0 }">
-              {{ kpis.lowStockCount }}
-            </span>
-          </div>
-        </div>
-      </Card>
-
-      <Card class="kpi-card">
-        <div class="kpi-content">
-          <div class="kpi-icon-wrapper tone-danger">
-            <Icon name="alert-octagon" :size="22" />
-          </div>
-          <div class="kpi-data">
-            <span class="kpi-label">Ruptures Déclarées</span>
-            <span class="kpi-value font-mono" :class="{ 'text-danger': kpis.outOfStockCount > 0 }">
-              {{ kpis.outOfStockCount }}
-            </span>
-          </div>
-        </div>
-      </Card>
+      <StatCard
+        label="Références (SKU)"
+        :value="kpis.totalSkus"
+        meta="Articles actifs en catalogue"
+      />
+      <StatCard
+        label="Unités physiques"
+        :value="kpis.totalUnits.toLocaleString('fr-FR')"
+        meta="Quantité totale en magasin"
+      />
+      <StatCard
+        v-if="authStore.isAdmin && kpis.totalValuation !== null"
+        label="Valorisation achat HT"
+        :amount="kpis.totalValuation"
+        meta="Valeur du stock au coût d'achat"
+      />
+      <StatCard
+        label="Alertes stock bas"
+        :value="kpis.lowStockCount"
+        :tone="kpis.lowStockCount > 0 ? 'warning' : 'neutral'"
+        meta="Sous le seuil minimum"
+      />
+      <StatCard
+        label="Ruptures déclarées"
+        :value="kpis.outOfStockCount"
+        :tone="kpis.outOfStockCount > 0 ? 'danger' : 'neutral'"
+        meta="Stock physique à zéro"
+      />
     </div>
 
     <!-- Tab navigation -->
     <div class="tabs-nav-bar">
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="dense"
+        icon="package"
         class="tab-btn"
         :class="{ 'is-active': activeTab === 'inventory' }"
         @click="activeTab = 'inventory'"
       >
-        <Icon name="package" :size="18" />
-        <span>État des Stocks en Magasin</span>
-      </button>
+        État des stocks en magasin
+      </Button>
 
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="dense"
+        icon="history"
         class="tab-btn"
         :class="{ 'is-active': activeTab === 'movements' }"
         @click="handleSwitchToMovements"
       >
-        <Icon name="history" :size="18" />
-        <span>Historique des Mouvements</span>
-      </button>
+        Historique des mouvements
+      </Button>
     </div>
 
     <!-- TAB 1: Stock Inventory State -->
@@ -422,13 +387,12 @@ import {
   FilterBar,
   DataTable,
   Button,
-  Card,
+  StatCard,
   Modal,
   FormField,
   Input,
   Select,
   Textarea,
-  Money,
   StatusPill,
   Badge,
   Toast,
@@ -856,121 +820,38 @@ onMounted(async () => {
 .stock-inventory-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-24, 24px);
+  gap: var(--space-5);
 }
 
 .kpis-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: var(--space-16, 16px);
-}
-
-.kpi-card {
-  padding: var(--space-16, 16px);
-}
-
-.kpi-content {
-  display: flex;
-  align-items: center;
-  gap: var(--space-16, 16px);
-}
-
-.kpi-icon-wrapper {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-8, 8px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.kpi-icon-wrapper.tone-neutral {
-  background: var(--color-subtle, #f8fafc);
-  color: var(--color-ink, #0f172a);
-}
-
-.kpi-icon-wrapper.tone-info {
-  background: #eff6ff;
-  color: #2563eb;
-}
-
-.kpi-icon-wrapper.tone-brand {
-  background: var(--color-brand, #12161a);
-  color: #ffffff;
-}
-
-.kpi-icon-wrapper.tone-warning {
-  background: var(--color-warning-tint, #fffbeb);
-  color: var(--color-warning-text, #b45309);
-}
-
-.kpi-icon-wrapper.tone-danger {
-  background: var(--color-danger-tint, #fef2f2);
-  color: var(--color-danger-text, #b91c1c);
-}
-
-.kpi-data {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-}
-
-.kpi-label {
-  font-size: 12px;
-  color: var(--color-ink-muted, #64748b);
-  font-weight: 500;
-}
-
-.kpi-value {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--color-ink, #0f172a);
-}
-
-.kpi-value-money {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--color-ink, #0f172a);
+  gap: var(--space-4);
 }
 
 .tabs-nav-bar {
   display: flex;
-  gap: var(--space-8, 8px);
-  border-bottom: 2px solid var(--color-line, #e2e8f0);
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
 }
 
 .tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--color-ink-muted, #64748b);
-  background: transparent;
-  border: none;
+  border-radius: 0;
   border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.tab-btn:hover {
-  color: var(--color-ink, #0f172a);
+  margin-bottom: -1px;
+  color: var(--color-text-muted);
 }
 
 .tab-btn.is-active {
-  color: var(--color-brand, #12161a);
-  border-bottom-color: var(--color-brand, #12161a);
+  color: var(--color-ink);
+  border-bottom-color: var(--color-ink);
   font-weight: 600;
 }
 
 .tab-content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-16, 16px);
+  gap: var(--space-4);
 }
 
 .category-select-wrapper {
@@ -978,18 +859,15 @@ onMounted(async () => {
 }
 
 .table-container {
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-line, #e2e8f0);
-  border-radius: var(--radius-12, 12px);
-  overflow: hidden;
+  width: 100%;
 }
 
 .product-thumb-container {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-8, 8px);
-  background: var(--color-subtle, #f8fafc);
-  border: 1px solid var(--color-line, #e2e8f0);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1004,7 +882,7 @@ onMounted(async () => {
 }
 
 .product-thumb-placeholder {
-  color: var(--color-ink-muted, #64748b);
+  color: var(--color-text-muted);
 }
 
 .product-info-cell {
@@ -1014,38 +892,37 @@ onMounted(async () => {
 }
 
 .product-ref {
-  font-size: 12px;
-  color: var(--color-ink-muted, #64748b);
-  letter-spacing: 0.02em;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .product-name {
-  font-size: 14px;
-  color: var(--color-ink, #0f172a);
+  font-size: var(--font-size-base);
+  color: var(--color-ink);
 }
 
 .product-brand {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .text-notes {
-  font-size: 13px;
-  color: var(--color-ink, #0f172a);
+  font-size: var(--font-size-sm);
+  color: var(--color-ink);
 }
 
 .adjust-form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-16, 16px);
+  gap: var(--space-4);
 }
 
 .stock-preview-box {
   display: flex;
   justify-content: space-between;
-  padding: 12px;
-  border-radius: var(--radius-8, 8px);
-  background: var(--color-subtle, #f8fafc);
-  border: 1px solid var(--color-line, #e2e8f0);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
 }
 
 .preview-item {
@@ -1055,12 +932,12 @@ onMounted(async () => {
 }
 
 .preview-label {
-  font-size: 11px;
-  color: var(--color-ink-muted, #64748b);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .preview-val {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
 }
 
@@ -1068,9 +945,9 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
-  border-radius: var(--radius-8, 8px);
-  background: #f1f5f9;
-  font-size: 13px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-muted-fill);
+  font-size: var(--font-size-sm);
 }
 </style>

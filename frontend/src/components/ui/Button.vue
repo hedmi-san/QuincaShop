@@ -108,7 +108,7 @@ const iconSize = computed(() => {
   padding: 0;
 }
 
-/* Primary: Dark industrial authority */
+/* Primary: Crisp Frappe/ERPNext dark charcoal CTA */
 .variant-primary {
   background-color: var(--color-brand);
   color: var(--color-text-inverse);
@@ -119,28 +119,28 @@ const iconSize = computed(() => {
   border-color: var(--color-brand-hover);
 }
 .variant-primary:active:not(:disabled) {
-  background-color: #000000;
+  background-color: var(--color-brand-active);
 }
 
-/* Secondary: Crisp bordered control */
+/* Secondary: Clean quiet bordered button */
 .variant-secondary {
   background-color: var(--color-surface);
   color: var(--color-ink);
-  border-color: var(--color-line);
+  border-color: var(--color-line-strong);
 }
 .variant-secondary:hover:not(:disabled) {
   background-color: var(--color-subtle);
   border-color: var(--color-line-strong);
 }
 
-/* Ghost: Clean text action */
+/* Ghost: Quiet transparent control */
 .variant-ghost {
   background-color: transparent;
   color: var(--color-text-secondary);
   border-color: transparent;
 }
 .variant-ghost:hover:not(:disabled) {
-  background-color: var(--color-subtle);
+  background-color: var(--color-muted-fill);
   color: var(--color-ink);
 }
 
@@ -151,8 +151,8 @@ const iconSize = computed(() => {
   border-color: var(--color-danger-border);
 }
 .variant-danger:hover:not(:disabled) {
-  background-color: #fee2e2;
-  border-color: #fca5a5;
+  background-color: var(--color-danger-hover-tint);
+  border-color: var(--color-danger-hover-border);
 }
 
 /* Disabled & Loading */

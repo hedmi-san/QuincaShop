@@ -45,12 +45,12 @@ defineProps<Props>();
 <style scoped>
 .ui-page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  margin-bottom: var(--space-5);
-  min-height: 48px;
-  max-height: 96px;
+  margin-bottom: var(--space-4);
+  min-height: 44px;
+  max-height: 92px;
 }
 
 .header-main {

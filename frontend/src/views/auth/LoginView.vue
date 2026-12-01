@@ -1,52 +1,62 @@
 <template>
   <div class="auth-page">
-    <div class="auth-card">
+    <Card class="auth-card">
       <div class="auth-header">
-        <router-link to="/" class="auth-brand-badge" title="Retour à l'accueil">
-          <svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-            <line x1="12" y1="22.08" x2="12" y2="12"></line>
-          </svg>
+        <router-link to="/" class="auth-brand-mark" :title="APP_BRAND_NAME">
+          <Icon name="box" :size="20" />
         </router-link>
-        <h1 class="auth-title">Connexion Espace B2B</h1>
+        <h1 class="auth-title">Connexion espace B2B</h1>
         <p class="auth-subtitle">Accédez à vos conditions tarifaires grossistes et commandes en ligne.</p>
       </div>
 
-      <div v-if="errorMsg" class="alert-error">
-        {{ errorMsg }}
+      <div v-if="errorMsg" class="alert-error" role="alert">
+        <Icon name="alert-circle" :size="16" />
+        <span>{{ errorMsg }}</span>
       </div>
 
-      <form @submit.prevent="handleLogin" class="auth-form">
-        <div class="form-group">
-          <label for="email" class="form-label">Adresse Email Professionnelle</label>
-          <input
+      <form class="auth-form" @submit.prevent="handleLogin">
+        <FormField label="Adresse email professionnelle" required>
+          <Input
             id="email"
             v-model="email"
             type="email"
             required
+            prefix-icon="mail"
             placeholder="contact@votre-societe.dz"
-            class="form-input"
           />
-        </div>
+        </FormField>
 
-        <div class="form-group">
-          <div class="label-row">
-            <label for="password" class="form-label">Mot de Passe</label>
-          </div>
-          <input
+        <FormField label="Mot de passe" required>
+          <Input
             id="password"
             v-model="password"
-            type="password"
+            :type="showPassword ? 'text' : 'password'"
             required
-            placeholder="••••••••"
-            class="form-input"
-          />
-        </div>
+            prefix-icon="lock"
+            placeholder="Votre mot de passe"
+          >
+            <template #suffix>
+              <button
+                type="button"
+                class="toggle-pw-btn"
+                :aria-label="showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
+                @click="showPassword = !showPassword"
+              >
+                <Icon :name="showPassword ? 'eye-off' : 'eye'" :size="16" />
+              </button>
+            </template>
+          </Input>
+        </FormField>
 
-        <button type="submit" class="btn-submit" :disabled="loading">
-          {{ loading ? 'Connexion en cours...' : 'Se Connecter' }}
-        </button>
+        <Button
+          type="submit"
+          variant="primary"
+          size="default"
+          :loading="loading"
+          class="submit-btn"
+        >
+          Se connecter
+        </Button>
       </form>
 
       <div class="auth-footer">
@@ -54,9 +64,12 @@
           Pas encore de compte revendeur ?
           <router-link to="/register" class="link-highlight">Ouvrir un compte professionnel</router-link>
         </p>
-        <router-link to="/" class="link-back">← Retour au catalogue public</router-link>
+        <router-link to="/" class="link-back">
+          <Icon name="arrow-left" :size="14" />
+          <span>Retour au catalogue public</span>
+        </router-link>
       </div>
-    </div>
+    </Card>
   </div>
 </template>
 
@@ -64,6 +77,8 @@
 import { ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../../stores/auth.store';
+import { APP_BRAND_NAME } from '../../lib/brand';
+import { Card, FormField, Input, Button, Icon } from '../../components/ui';
 
 const router = useRouter();
 const route = useRoute();
@@ -71,6 +86,7 @@ const authStore = useAuthStore();
 
 const email = ref('');
 const password = ref('');
+const showPassword = ref(false);
 const loading = ref(false);
 const errorMsg = ref('');
 
@@ -87,14 +103,14 @@ async function handleLogin() {
     if (redirectQuery) {
       router.push(redirectQuery);
     } else if (authStore.isStaff) {
-      router.push('/admin/clients/pending');
+      router.push('/admin/orders');
     } else if (authStore.isPendingClient) {
       router.push('/portal/pending');
     } else {
       router.push('/');
     }
-  } catch (err: any) {
-    errorMsg.value = authStore.error || 'Identifiants invalides';
+  } catch {
+    errorMsg.value = authStore.error || 'Identifiants invalides. Vérifiez votre email et votre mot de passe.';
   } finally {
     loading.value = false;
   }
@@ -107,162 +123,118 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: var(--color-bg-subtle);
-  padding: 2rem 1rem;
+  background-color: var(--color-subtle);
+  padding: var(--space-5) var(--space-4);
 }
 
 .auth-card {
   width: 100%;
-  max-width: 440px;
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 2.5rem 2rem;
-  box-shadow: var(--shadow-lg);
+  max-width: 420px;
 }
 
 .auth-header {
   text-align: center;
-  margin-bottom: 2rem;
+  margin-bottom: var(--space-5);
 }
 
-.auth-brand-badge {
+.auth-brand-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-subtle, #f1f5f9);
-  border: 1px solid var(--color-border);
-  color: var(--color-amber, #ea580c);
-  margin-bottom: 1rem;
-  transition: transform 0.15s ease;
-}
-
-.auth-brand-badge:hover {
-  transform: translateY(-1px);
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-control);
+  background-color: var(--color-brand);
+  color: var(--color-text-inverse);
+  margin-bottom: var(--space-3);
+  text-decoration: none;
 }
 
 .auth-title {
-  font-family: var(--font-display);
-  font-size: 1.6rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-  color: var(--color-primary);
-  margin: 0 0 0.5rem 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-ink);
+  margin: 0 0 var(--space-1) 0;
 }
 
 .auth-subtitle {
-  font-size: 0.85rem;
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  margin: 0 auto;
 }
 
 .alert-error {
-  background-color: var(--color-danger-bg);
-  color: var(--color-danger);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger-text);
   border: 1px solid var(--color-danger-border);
-  padding: 0.75rem 1rem;
-  border-radius: var(--radius-xs);
-  font-size: 0.85rem;
-  margin-bottom: 1.5rem;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
+  margin-bottom: var(--space-4);
 }
 
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: var(--space-4);
 }
 
-.form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.label-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.form-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--color-text-secondary);
-}
-
-.form-input {
-  padding: 0.65rem 0.85rem;
-  font-family: var(--font-sans);
-  font-size: 0.9rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg);
-  outline: none;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-.form-input:focus {
-  border-color: var(--color-amber);
-  box-shadow: 0 0 0 1px var(--color-amber);
-}
-
-.btn-submit {
-  background-color: var(--color-amber);
-  color: #000;
-  border: 1px solid #b45309;
-  padding: 0.75rem;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-display);
-  font-size: 1rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+.toggle-pw-btn {
+  background: transparent;
+  border: none;
+  color: var(--color-text-muted);
   cursor: pointer;
-  margin-top: 0.5rem;
-  transition: background-color var(--transition-fast);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
 }
 
-.btn-submit:hover:not(:disabled) {
-  background-color: var(--color-amber-hover);
+.toggle-pw-btn:hover {
+  color: var(--color-ink);
 }
 
-.btn-submit:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+.submit-btn {
+  width: 100%;
+  margin-top: var(--space-1);
 }
 
 .auth-footer {
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
   text-align: center;
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.auth-footer p {
+  margin: 0;
+  font-size: var(--font-size-xs);
 }
 
 .link-highlight {
-  color: var(--color-primary);
+  color: var(--color-ink);
   font-weight: 600;
   text-decoration: underline;
 }
 
 .link-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   color: var(--color-text-secondary);
   text-decoration: none;
+  font-size: var(--font-size-xs);
 }
 
 .link-back:hover {
-  color: var(--color-primary);
+  color: var(--color-ink);
 }
 </style>
-

@@ -86,7 +86,7 @@
                   />
 
                   <!-- Numeric / Money Column -->
-                  <span v-else-if="col.role === 'numeric'" class="num-cell font-mono">
+                  <span v-else-if="col.role === 'numeric'" class="num-cell" dir="ltr">
                     {{ formatCellNum(row[col.key], col) }}
                   </span>
 
@@ -262,10 +262,14 @@ function formatCellNum(val: any, col: TableColumn) {
 }
 
 .ui-data-table td {
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
   font-size: var(--font-size-base);
   color: var(--color-ink);
   vertical-align: middle;
+}
+
+.table-row:last-child {
+  border-bottom: none;
 }
 
 /* Column Roles */

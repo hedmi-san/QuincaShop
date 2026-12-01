@@ -7,6 +7,7 @@ export { default as FormField } from './FormField.vue';
 export { default as StatusPill } from './StatusPill.vue';
 export { default as Badge } from './Badge.vue';
 export { default as Card } from './Card.vue';
+export { default as StatCard } from './StatCard.vue';
 export { default as PageHeader } from './PageHeader.vue';
 export { default as FilterBar } from './FilterBar.vue';
 export { default as DataTable } from './DataTable.vue';

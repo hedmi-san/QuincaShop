@@ -1,144 +1,179 @@
 <template>
   <div class="pending-notice-view">
-    <!-- Status Banner Card -->
-    <div class="status-banner-card" :class="statusClass">
-      <div class="status-icon">{{ statusIcon }}</div>
-      <div class="status-content">
-        <div class="status-header-row">
-          <span class="status-pill">{{ statusLabel }}</span>
-          <button class="btn-refresh" @click="refreshStatus" :disabled="refreshing">
-            {{ refreshing ? 'Vérification...' : '↻ Actualiser mon statut' }}
-          </button>
-        </div>
-        <h1 class="status-title">{{ statusHeading }}</h1>
-        <p class="status-desc">{{ statusMessage }}</p>
-
-        <div v-if="client?.statusReason" class="reason-box">
-          <strong>Motif communiqué par le service commercial :</strong>
-          <p>{{ client.statusReason }}</p>
+    <!-- Status Banner -->
+    <Card class="status-banner" :class="statusToneClass">
+      <div class="banner-inner">
+        <div class="banner-icon-circle" :class="statusToneClass">
+          <Icon :name="statusIconName" :size="20" />
         </div>
 
-        <div v-if="client?.status === 'ACTIVE'" class="approved-cta">
-          <router-link to="/" class="btn-primary">
-            Accéder au Catalogue Grossiste & Prix B2B →
-          </router-link>
+        <div class="banner-body">
+          <div class="banner-top-row">
+            <StatusPill :status="client?.status || 'PENDING'" />
+            <Button
+              variant="secondary"
+              size="dense"
+              icon="refresh-cw"
+              :loading="refreshing"
+              @click="refreshStatus"
+            >
+              Actualiser mon statut
+            </Button>
+          </div>
+
+          <h1 class="status-title">{{ statusHeading }}</h1>
+          <p class="status-desc">{{ statusMessage }}</p>
+
+          <div v-if="client?.statusReason" class="reason-box">
+            <strong>Motif communiqué par le service commercial :</strong>
+            <p>{{ client.statusReason }}</p>
+          </div>
+
+          <div v-if="client?.status === 'ACTIVE'" class="approved-cta">
+            <Button variant="primary" size="default" icon="store" @click="router.push('/')">
+              Accéder au catalogue grossiste
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </Card>
 
-    <!-- Dossier Grid -->
+    <!-- Dossier Details Grid -->
     <div v-if="client" class="dossier-grid">
-      <!-- Company Info Card -->
-      <div class="dossier-card">
-        <h2 class="card-title">📋 Informations de l'Entreprise</h2>
-        <dl class="info-list">
-          <div class="info-row">
-            <dt>Raison Sociale</dt>
-            <dd><strong>{{ client.name }}</strong></dd>
-          </div>
-          <div v-if="client.code" class="info-row">
-            <dt>Code Client B2B</dt>
-            <dd><span class="code-badge">{{ client.code }}</span></dd>
-          </div>
-          <div class="info-row">
-            <dt>Responsable</dt>
-            <dd>{{ client.contactPerson || authStore.user?.fullName }}</dd>
-          </div>
-          <div class="info-row">
-            <dt>Téléphone</dt>
-            <dd>{{ client.phone || authStore.user?.phone || '-' }}</dd>
-          </div>
-          <div class="info-row">
-            <dt>Wilaya / Adresse</dt>
-            <dd>{{ client.wilaya || '-' }} — {{ client.address || '-' }}</dd>
-          </div>
-          <div class="info-row">
-            <dt>Registre de Commerce (RC)</dt>
-            <dd class="mono">{{ client.rc || 'Non renseigné' }}</dd>
-          </div>
-          <div class="info-row">
-            <dt>Identifiant Fiscal (NIF)</dt>
-            <dd class="mono">{{ client.nif || 'Non renseigné' }}</dd>
-          </div>
-          <div class="info-row">
-            <dt>Article (ART) / NIS</dt>
-            <dd class="mono">{{ client.art || '-' }} / {{ client.nis || '-' }}</dd>
-          </div>
-          <div v-if="client.status === 'ACTIVE'" class="info-row">
-            <dt>Plafond de Crédit Autorisé</dt>
-            <dd><strong>{{ formatCurrency(client.creditLimit) }}</strong></dd>
-          </div>
-        </dl>
-      </div>
+      <Card title="Informations de l'entreprise">
+        <KeyValueList :items="companyKvItems" />
+      </Card>
 
-      <!-- Documents Card -->
-      <div class="dossier-card">
-        <h2 class="card-title">📎 Pièces Justificatives Transmises</h2>
-        <p class="card-subtitle">
-          Joignez une copie de votre Registre de Commerce (RC) ou Carte Fiscale (NIF) pour accélérer la validation de votre dossier.
-        </p>
-
+      <Card
+        title="Pièces justificatives transmises"
+        subtitle="Joignez une copie de votre Registre de Commerce (RC) ou carte fiscale (NIF) pour accélérer la validation."
+      >
         <div v-if="client.documents && client.documents.length > 0" class="docs-list">
           <div v-for="doc in client.documents" :key="doc.id" class="doc-item">
             <div class="doc-meta">
-              <span class="doc-type-badge">{{ doc.doc_type }}</span>
-              <span class="doc-date">Ajouté le {{ formatDate(doc.uploaded_at) }}</span>
+              <Badge tone="neutral">{{ doc.doc_type }}</Badge>
+              <span class="doc-date">
+                Ajouté le <DateTime :value="doc.uploaded_at" />
+              </span>
             </div>
             <a :href="doc.file_url" target="_blank" rel="noopener" class="doc-link">
-              Consulter ↗
+              <Icon name="external-link" :size="14" />
+              <span>Consulter</span>
             </a>
           </div>
         </div>
-        <div v-else class="empty-docs">
-          Aucun document justificatif n'a encore été joint à ce dossier.
-        </div>
+        <EmptyState
+          v-else
+          icon="file-text"
+          title="Aucun document joint"
+          message="Ajoutez vos justificatifs RC ou NIF ci-dessous."
+        />
 
-        <!-- Upload Additional Document Form -->
-        <form @submit.prevent="handleUploadDoc" class="upload-form">
+        <!-- Upload Additional Document -->
+        <form class="upload-form" @submit.prevent="handleUploadDoc">
           <h3 class="upload-title">Ajouter un document justificatif</h3>
-          <div v-if="uploadMsg" class="upload-alert">{{ uploadMsg }}</div>
-          <div class="upload-controls">
-            <select v-model="newDocType" class="doc-select">
-              <option value="RC">Registre du Commerce (RC)</option>
-              <option value="NIF">Carte Fiscale (NIF)</option>
-              <option value="NIS">Identifiant Statistique (NIS)</option>
-              <option value="ART">Article d'Imposition (ART)</option>
-              <option value="OTHER">Autre pièce</option>
-            </select>
-
-            <input
-              ref="fileInputRef"
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.webp"
-              required
-              class="doc-file-input"
-              @change="onSelectDocFile"
-            />
-
-            <button type="submit" class="btn-upload" :disabled="uploading || !selectedFile">
-              {{ uploading ? 'Envoi...' : 'Téléverser' }}
-            </button>
+          <div v-if="uploadMsg" class="upload-alert" :class="uploadIsError ? 'is-error' : 'is-success'">
+            <Icon :name="uploadIsError ? 'alert-circle' : 'check-circle'" :size="15" />
+            <span>{{ uploadMsg }}</span>
           </div>
+
+          <FormField label="Type de document">
+            <Select v-model="newDocType" :options="docTypeOptions" size="dense" />
+          </FormField>
+
+          <FormField label="Fichier (PDF, JPG, PNG)">
+            <label class="file-drop-box">
+              <input
+                ref="fileInputRef"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                required
+                class="sr-file-input"
+                @change="onSelectDocFile"
+              />
+              <Icon :name="selectedFile ? 'file-check' : 'upload'" :size="16" />
+              <span :class="selectedFile ? 'file-selected' : 'file-placeholder'">
+                {{ selectedFile ? selectedFile.name : 'Choisir un fichier' }}
+              </span>
+            </label>
+          </FormField>
+
+          <Button
+            type="submit"
+            variant="primary"
+            size="dense"
+            icon="upload"
+            :loading="uploading"
+            :disabled="!selectedFile"
+          >
+            Téléverser le document
+          </Button>
         </form>
-      </div>
+      </Card>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth.store';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatMoney } from '../../lib/format';
+import {
+  Card,
+  KeyValueList,
+  EmptyState,
+  StatusPill,
+  Badge,
+  Button,
+  FormField,
+  Select,
+  DateTime,
+  Icon,
+} from '../../components/ui';
 
+const router = useRouter();
 const authStore = useAuthStore();
 const refreshing = ref(false);
 const uploading = ref(false);
 const uploadMsg = ref('');
+const uploadIsError = ref(false);
 const newDocType = ref('RC');
 const selectedFile = ref<File | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
 const client = computed(() => authStore.client);
+
+const docTypeOptions = [
+  { value: 'RC', label: 'Registre du Commerce (RC)' },
+  { value: 'NIF', label: 'Carte Fiscale (NIF)' },
+  { value: 'NIS', label: 'Identifiant Statistique (NIS)' },
+  { value: 'ART', label: 'Article d’Imposition (ART)' },
+  { value: 'OTHER', label: 'Autre pièce' },
+];
+
+const companyKvItems = computed(() => {
+  const c = client.value;
+  if (!c) return [];
+  const items: Array<{ label: string; value: string; mono?: boolean; dir?: 'ltr' | 'auto' }> = [
+    { label: 'Raison sociale', value: c.name },
+  ];
+  if (c.code) {
+    items.push({ label: 'Code client B2B', value: c.code, mono: true });
+  }
+  items.push(
+    { label: 'Responsable', value: c.contactPerson || authStore.user?.fullName || 'Non renseigné' },
+    { label: 'Téléphone', value: c.phone || authStore.user?.phone || 'Non renseigné', dir: 'ltr' },
+    { label: 'Wilaya / adresse', value: `${c.wilaya || 'Non renseigné'} — ${c.address || 'Non renseigné'}` },
+    { label: 'Registre du Commerce (RC)', value: c.rc || 'Non renseigné', mono: Boolean(c.rc) },
+    { label: 'Identifiant Fiscal (NIF)', value: c.nif || 'Non renseigné', mono: Boolean(c.nif) },
+    { label: 'ART / NIS', value: `${c.art || '—'} / ${c.nis || '—'}`, mono: true }
+  );
+  if (c.status === 'ACTIVE') {
+    items.push({ label: 'Plafond de crédit autorisé', value: formatMoney(c.creditLimit) });
+  }
+  return items;
+});
 
 onMounted(async () => {
   await refreshStatus();
@@ -163,60 +198,42 @@ async function handleUploadDoc() {
   if (!selectedFile.value) return;
   uploading.value = true;
   uploadMsg.value = '';
+  uploadIsError.value = false;
   try {
     await authStore.uploadDocument(selectedFile.value, newDocType.value);
-    uploadMsg.value = 'Document transmis avec succès !';
+    uploadMsg.value = 'Document transmis avec succès.';
     selectedFile.value = null;
     if (fileInputRef.value) fileInputRef.value.value = '';
-  } catch (err: any) {
+  } catch {
+    uploadIsError.value = true;
     uploadMsg.value = 'Erreur lors de l’envoi du fichier.';
   } finally {
     uploading.value = false;
   }
 }
 
-const statusClass = computed(() => {
+const statusToneClass = computed(() => {
   switch (client.value?.status) {
-    case 'ACTIVE':
-      return 'status-active';
+    case 'ACTIVE': return 'tone-success';
     case 'REJECTED':
-    case 'SUSPENDED':
-      return 'status-danger';
-    default:
-      return 'status-pending';
+    case 'SUSPENDED': return 'tone-danger';
+    default: return 'tone-warning';
   }
 });
 
-const statusIcon = computed(() => {
+const statusIconName = computed(() => {
   switch (client.value?.status) {
-    case 'ACTIVE':
-      return '✅';
+    case 'ACTIVE': return 'check-circle';
     case 'REJECTED':
-      return '❌';
-    case 'SUSPENDED':
-      return '⛔';
-    default:
-      return '⏳';
-  }
-});
-
-const statusLabel = computed(() => {
-  switch (client.value?.status) {
-    case 'ACTIVE':
-      return 'COMPTE PROFESSIONNEL ACTIF';
-    case 'REJECTED':
-      return 'DOSSIER REFUSÉ';
-    case 'SUSPENDED':
-      return 'COMPTE SUSPENDU';
-    default:
-      return 'EN ATTENTE DE VALIDATION COMMERCIALE';
+    case 'SUSPENDED': return 'x-circle';
+    default: return 'clock';
   }
 });
 
 const statusHeading = computed(() => {
   switch (client.value?.status) {
     case 'ACTIVE':
-      return `Bienvenue ! Votre compte professionnel (${client.value.code}) est opérationnel.`;
+      return `Votre compte professionnel (${client.value.code}) est opérationnel.`;
     case 'REJECTED':
       return 'Votre demande d’ouverture de compte n’a pas pu être validée.';
     case 'SUSPENDED':
@@ -229,13 +246,13 @@ const statusHeading = computed(() => {
 const statusMessage = computed(() => {
   switch (client.value?.status) {
     case 'ACTIVE':
-      return 'Vous bénéficiez désormais d’un accès intégral aux tarifs grossistes HT/TTC et à la prise de commande en ligne.';
+      return 'Vous bénéficiez d’un accès intégral aux tarifs grossistes HT/TTC et à la commande en ligne.';
     case 'REJECTED':
-      return 'Vous pouvez consulter le motif ci-dessous et transmettre les pièces justificatives manquantes.';
+      return 'Consultez le motif ci-dessous et transmettez les pièces justificatives manquantes.';
     case 'SUSPENDED':
-      return 'Veuillez contacter notre service comptable et commercial pour régulariser votre situation.';
+      return 'Veuillez contacter notre service commercial pour régulariser votre situation.';
     default:
-      return 'Votre compte est en cours de validation par notre service commercial. Dès vérification de vos identifiants fiscaux (RC / NIF) et attribution de votre code client, vos accès tarifaires seront immédiatement débloqués.';
+      return 'Notre service commercial vérifie actuellement vos identifiants fiscaux (RC / NIF). Dès validation, vos accès tarifaires seront activés.';
   }
 });
 </script>
@@ -244,221 +261,131 @@ const statusMessage = computed(() => {
 .pending-notice-view {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: var(--space-5);
   max-width: 1100px;
   margin: 0 auto;
 }
 
-.status-banner-card {
+.banner-inner {
   display: flex;
-  gap: 1.5rem;
-  padding: 2rem;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
+  align-items: flex-start;
+  gap: var(--space-4);
 }
 
-.status-pending {
-  background-color: var(--color-warning-bg);
-  border-color: rgba(171, 110, 5, 0.25);
-}
-
-.status-active {
-  background-color: var(--color-success-bg);
-  border-color: rgba(39, 143, 94, 0.25);
-}
-
-.status-danger {
-  background-color: var(--color-danger-bg);
-  border-color: rgba(204, 41, 41, 0.25);
-}
-
-.status-icon {
-  font-size: 2.5rem;
-  line-height: 1;
-}
-
-.status-content {
-  flex: 1;
-}
-
-.status-header-row {
+.banner-icon-circle {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 0.75rem;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
-.status-pill {
-  font-size: 0.7rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  padding: 0.25rem 0.65rem;
-  border-radius: var(--radius-full);
-  background-color: rgba(0, 0, 0, 0.08);
+.banner-icon-circle.tone-warning {
+  background-color: var(--color-warning-tint);
+  color: var(--color-warning-text);
 }
 
-.btn-refresh {
-  background-color: #fff;
-  border: 1px solid var(--color-border-dark);
-  padding: 0.35rem 0.85rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
+.banner-icon-circle.tone-success {
+  background-color: var(--color-success-tint);
+  color: var(--color-success-text);
+}
+
+.banner-icon-circle.tone-danger {
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger-text);
+}
+
+.banner-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.banner-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 .status-title {
-  font-size: 1.35rem;
-  font-weight: 800;
-  margin: 0 0 0.5rem 0;
-  color: var(--color-primary);
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  color: var(--color-ink);
+  margin: 0 0 var(--space-2) 0;
 }
 
 .status-desc {
-  font-size: 0.9rem;
-  line-height: 1.6;
-  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  color: var(--color-text-secondary);
   margin: 0;
 }
 
 .reason-box {
-  margin-top: 1rem;
-  padding: 0.85rem 1rem;
-  background-color: rgba(255, 255, 255, 0.75);
-  border-left: 3px solid var(--color-danger);
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-control);
+  color: var(--color-danger-text);
+  font-size: var(--font-size-sm);
 }
 
 .reason-box p {
-  margin: 0.25rem 0 0 0;
+  margin: var(--space-1) 0 0;
+  color: inherit;
 }
 
 .approved-cta {
-  margin-top: 1.25rem;
+  margin-top: var(--space-4);
 }
 
-.btn-primary {
-  display: inline-block;
-  background-color: var(--color-primary);
-  color: #fff;
-  padding: 0.65rem 1.25rem;
-  border-radius: var(--radius-sm);
-  font-weight: 700;
-  font-size: 0.85rem;
-  text-decoration: none;
-}
-
-/* Dossier Grid */
 .dossier-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-5);
 }
 
-.dossier-card {
-  background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 1.5rem;
-}
-
-.card-title {
-  font-size: 1.05rem;
-  font-weight: 700;
-  margin: 0 0 0.5rem 0;
-  color: var(--color-primary);
-}
-
-.card-subtitle {
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
-  margin: 0 0 1.25rem 0;
-  line-height: 1.4;
-}
-
-.info-list {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.85rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--color-border-subtle);
-}
-
-.info-row dt {
-  color: var(--color-text-secondary);
-}
-
-.info-row dd {
-  margin: 0;
-  text-align: right;
-  color: var(--color-text-primary);
-}
-
-.mono {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-}
-
-.code-badge {
-  background-color: var(--color-primary);
-  color: #fff;
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 0.75rem;
-}
-
-/* Documents List */
 .docs-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1.5rem;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
 }
 
 .doc-item {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 0.65rem 0.85rem;
-  background-color: var(--color-bg-subtle);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
 }
 
 .doc-meta {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-}
-
-.doc-type-badge {
-  background-color: var(--color-primary);
-  color: #fff;
-  font-size: 0.7rem;
-  font-weight: 700;
-  padding: 0.15rem 0.45rem;
-  border-radius: var(--radius-sm);
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .doc-date {
-  font-size: 0.75rem;
-  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
 .doc-link {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-ink);
   text-decoration: none;
 }
 
@@ -466,66 +393,81 @@ const statusMessage = computed(() => {
   text-decoration: underline;
 }
 
-.empty-docs {
-  padding: 1.25rem;
-  background-color: var(--color-bg-subtle);
-  border-radius: var(--radius-sm);
-  font-size: 0.8rem;
-  color: var(--color-text-secondary);
-  text-align: center;
-  margin-bottom: 1.5rem;
-}
-
 .upload-form {
-  border-top: 1px solid var(--color-border);
-  padding-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
 }
 
 .upload-title {
-  font-size: 0.85rem;
-  font-weight: 700;
-  margin: 0 0 0.75rem 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+  margin: 0;
 }
 
 .upload-alert {
-  font-size: 0.8rem;
-  margin-bottom: 0.75rem;
-}
-
-.upload-controls {
   display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-xs);
 }
 
-.doc-select,
-.doc-file-input {
-  padding: 0.5rem;
-  font-size: 0.8rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+.upload-alert.is-success {
+  background-color: var(--color-success-tint);
+  color: var(--color-success-text);
+  border: 1px solid var(--color-success-border);
 }
 
-.btn-upload {
-  background-color: var(--color-primary);
-  color: #fff;
-  border: none;
-  padding: 0.55rem 1rem;
-  border-radius: var(--radius-sm);
-  font-size: 0.8rem;
-  font-weight: 600;
+.upload-alert.is-error {
+  background-color: var(--color-danger-tint);
+  color: var(--color-danger-text);
+  border: 1px solid var(--color-danger-border);
+}
+
+.file-drop-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--height-control-default);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  color: var(--color-text-secondary);
   cursor: pointer;
 }
 
-.btn-upload:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.sr-file-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-placeholder {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.file-selected {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-ink);
 }
 
 @media (max-width: 768px) {
   .dossier-grid {
     grid-template-columns: 1fr;
   }
+  .banner-inner {
+    flex-direction: column;
+  }
 }
 </style>
-

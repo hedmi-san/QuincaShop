@@ -1,280 +1,293 @@
 <template>
   <div class="cart-page">
-    <div class="container">
-      <!-- Breadcrumb & Header -->
-      <div class="page-header">
-        <nav class="breadcrumb">
-          <router-link to="/">Accueil</router-link>
-          <span>/</span>
-          <router-link to="/catalog">Catalogue</router-link>
-          <span>/</span>
-          <span class="active">Mon Panier B2B</span>
-        </nav>
-        <h1 class="page-title">Mon Panier Professionnel</h1>
-      </div>
+    <PageHeader
+      title="Mon panier professionnel"
+      subtitle="Vérifiez vos quantités, disponibilités et modalités de règlement avant validation."
+      :breadcrumbs="[
+        { label: 'Catalogue', to: '/' },
+        { label: 'Mon panier' }
+      ]"
+    >
+      <template v-if="!cartStore.isEmpty" #actions>
+        <Button
+          variant="ghost"
+          size="dense"
+          icon="trash-2"
+          :disabled="cartStore.loading"
+          @click="showClearConfirm = true"
+        >
+          Vider le panier
+        </Button>
+      </template>
+    </PageHeader>
 
-      <!-- Empty Cart State -->
-      <div v-if="!cartStore.loading && cartStore.isEmpty" class="empty-cart-card">
-        <div class="empty-icon">🛒</div>
-        <h2>Votre panier est actuellement vide</h2>
-        <p>Découvrez notre vaste sélection d'articles de quincaillerie industrielle et outillage professionnel.</p>
-        <router-link to="/catalog" class="btn btn-primary btn-lg">
-          Accéder au Catalogue
-        </router-link>
-      </div>
+    <!-- Empty Cart -->
+    <Card v-if="!cartStore.loading && cartStore.isEmpty">
+      <EmptyState
+        icon="shopping-cart"
+        title="Votre panier est actuellement vide"
+        message="Parcourez notre catalogue d'outillage industriel et ajoutez vos articles professionnels."
+        action-label="Accéder au catalogue"
+        @action="router.push('/')"
+      />
+    </Card>
 
-      <!-- Cart Content -->
-      <div v-else class="cart-layout">
-        <!-- Main items list -->
-        <div class="cart-items-section">
-          <!-- Stock Issue Alert -->
-          <div v-if="cartStore.summary.hasStockIssue" class="alert-box alert-warning">
-            <span class="alert-icon">⚠️</span>
-            <div class="alert-body">
-              <strong>Attention aux disponibilités de stock</strong>
-              <p>Certains articles dans votre panier dépassent le stock actuellement disponible. Veuillez ajuster les quantités avant de confirmer.</p>
-            </div>
-          </div>
-
-          <div v-if="submitError" class="alert-box alert-error">
-            <span class="alert-icon">❌</span>
-            <div class="alert-body">
-              <strong>Erreur lors de la validation</strong>
-              <p>{{ submitError }}</p>
-            </div>
-          </div>
-
-          <div class="cart-card">
-            <div class="card-header">
-              <h2>Articles sélectionnés ({{ cartStore.summary.itemCount }})</h2>
-              <button @click="handleClearCart" class="btn-text text-danger" :disabled="cartStore.loading">
-                Vider le panier
-              </button>
-            </div>
-
-            <div class="table-responsive">
-              <table class="cart-table">
-                <thead>
-                  <tr>
-                    <th>Article</th>
-                    <th>Prix Unit. HT</th>
-                    <th style="width: 140px;">Quantité</th>
-                    <th>Total TTC</th>
-                    <th style="width: 50px;"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="item in cartStore.items" :key="item.productId" :class="{ 'row-warning': !item.isAvailable }">
-                    <td class="product-cell">
-                      <div class="product-img">
-                        <img v-if="item.thumbUrl" :src="item.thumbUrl" :alt="item.name" />
-                        <span v-else class="img-placeholder">📦</span>
-                      </div>
-                      <div class="product-details">
-                        <router-link :to="`/catalog/${item.slug || item.productId}`" class="product-name">
-                          {{ item.name }}
-                        </router-link>
-                        <div class="product-meta">
-                          <span class="ref">Réf: {{ item.reference }}</span>
-                          <span v-if="item.brand" class="brand">• {{ item.brand }}</span>
-                          <span class="unit">• {{ item.unit }}</span>
-                          <span v-if="item.boxSize && item.boxSize > 1" class="box-badge">Colis: {{ item.boxSize }}</span>
-                        </div>
-                        <!-- Stock warning badge -->
-                        <div v-if="!item.isAvailable" class="stock-warning">
-                          Dispo: <strong>{{ item.availableQuantity }} {{ item.unit }}</strong> (Demandé: {{ item.quantity }})
-                        </div>
-                      </div>
-                    </td>
-                    <td class="price-cell">
-                      <div class="price-ht">{{ formatCurrency(item.unitPrice) }}</div>
-                      <div class="tva-label">+{{ item.tvaRate }}% TVA</div>
-                    </td>
-                    <td class="qty-cell">
-                      <div class="qty-stepper">
-                        <button
-                          type="button"
-                          class="stepper-btn"
-                          @click="updateQty(item, item.quantity - 1)"
-                          :disabled="item.quantity <= (item.minOrderQty || 1) || cartStore.loading"
-                        >
-                          -
-                        </button>
-                        <input
-                          type="number"
-                          class="stepper-input"
-                          :value="item.quantity"
-                          :min="item.minOrderQty || 1"
-                          @change="onQtyInputChange(item, $event)"
-                          :disabled="cartStore.loading"
-                        />
-                        <button
-                          type="button"
-                          class="stepper-btn"
-                          @click="updateQty(item, item.quantity + 1)"
-                          :disabled="cartStore.loading"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <div v-if="item.minOrderQty > 1" class="min-qty-hint">
-                        Min: {{ item.minOrderQty }}
-                      </div>
-                    </td>
-                    <td class="total-cell">
-                      <div class="line-ttc">{{ formatCurrency(item.lineTtc) }}</div>
-                      <div class="line-ht-sub">HT: {{ formatCurrency(item.lineHt) }}</div>
-                    </td>
-                    <td class="action-cell">
-                      <button
-                        @click="handleRemove(item.productId)"
-                        class="delete-btn"
-                        title="Supprimer cet article"
-                        :disabled="cartStore.loading"
-                      >
-                        ✕
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+    <!-- Active Cart Layout -->
+    <div v-else class="cart-layout">
+      <!-- Items Column -->
+      <div class="cart-items-col">
+        <div v-if="cartStore.summary.hasStockIssue" class="inline-alert tone-warning">
+          <Icon name="alert-triangle" :size="16" />
+          <div>
+            <strong>Disponibilités de stock insuffisantes</strong>
+            <p>Certains articles dépassent le stock disponible. Ajustez les quantités avant de confirmer.</p>
           </div>
         </div>
 
-        <!-- Sidebar / Checkout Panel -->
-        <div class="cart-sidebar">
-          <!-- Financial credit badge for client -->
-          <div v-if="authStore.client" class="credit-summary-card">
-            <div class="credit-header">
-              <span class="credit-icon">💳</span>
-              <strong>Facilité de Crédit Client</strong>
+        <div v-if="submitError" class="inline-alert tone-danger">
+          <Icon name="alert-circle" :size="16" />
+          <div>
+            <strong>Erreur lors de la validation</strong>
+            <p>{{ submitError }}</p>
+          </div>
+        </div>
+
+        <DataTable
+          :columns="columns"
+          :data="cartStore.items"
+          row-key="productId"
+          :loading="cartStore.loading"
+        >
+          <template #cell-product="{ row }">
+            <div class="product-cell">
+              <div class="product-thumb">
+                <img v-if="row.thumbUrl" :src="row.thumbUrl" :alt="row.name" />
+                <Icon v-else name="package" :size="18" class="thumb-icon" />
+              </div>
+              <div class="product-meta">
+                <router-link :to="`/products/${row.slug || row.productId}`" class="product-link">
+                  {{ row.name }}
+                </router-link>
+                <span class="meta-sub font-mono">
+                  Réf : {{ row.reference }}
+                  <template v-if="row.brand"> • {{ row.brand }}</template>
+                  • {{ row.unit }}
+                </span>
+                <span v-if="!row.isAvailable" class="stock-warn-note">
+                  Disponible : {{ row.availableQuantity }} {{ row.unit }} (demandé : {{ row.quantity }})
+                </span>
+              </div>
             </div>
-            <div class="credit-row">
-              <span>Code Client :</span>
-              <strong>{{ authStore.client.code || 'N/A' }}</strong>
+          </template>
+
+          <template #cell-unitPrice="{ row }">
+            <div class="stack-right">
+              <Money :amount="row.unitPrice" />
+              <span class="meta-sub">TVA {{ row.tvaRate }} %</span>
             </div>
-            <div class="credit-row">
-              <span>Plafond accordé :</span>
-              <strong>{{ formatCurrency(authStore.client.creditLimit) }}</strong>
+          </template>
+
+          <template #cell-quantity="{ row }">
+            <div class="qty-control">
+              <Button
+                variant="secondary"
+                size="dense"
+                icon="minus"
+                icon-only
+                aria-label="Diminuer la quantité"
+                :disabled="row.quantity <= (row.minOrderQty || 1) || cartStore.loading"
+                @click="updateQty(row, row.quantity - 1)"
+              />
+              <Input
+                :model-value="row.quantity"
+                type="number"
+                size="dense"
+                :min="row.minOrderQty || 1"
+                :disabled="cartStore.loading"
+                class="qty-input"
+                @update:model-value="onQtyInput(row, $event)"
+              />
+              <Button
+                variant="secondary"
+                size="dense"
+                icon="plus"
+                icon-only
+                aria-label="Augmenter la quantité"
+                :disabled="cartStore.loading"
+                @click="updateQty(row, row.quantity + 1)"
+              />
             </div>
-            <div class="credit-row">
-              <span>Encours actuel :</span>
-              <span :class="{ 'text-danger': authStore.client.currentBalance > 0 }">
-                {{ formatCurrency(authStore.client.currentBalance) }}
-              </span>
+          </template>
+
+          <template #cell-lineTtc="{ row }">
+            <div class="stack-right">
+              <span class="strong-text"><Money :amount="row.lineTtc" /></span>
+              <span class="meta-sub">HT : <Money :amount="row.lineHt" /></span>
             </div>
-            <div class="credit-divider"></div>
-            <div class="credit-row available">
-              <span>Crédit restant disponible :</span>
-              <strong :class="availableCreditColor">
-                {{ formatCurrency(availableCredit) }}
+          </template>
+
+          <template #cell-actions="{ row }">
+            <Button
+              variant="ghost"
+              size="dense"
+              icon="trash-2"
+              icon-only
+              aria-label="Retirer l'article"
+              title="Retirer l'article"
+              :disabled="cartStore.loading"
+              @click="itemToRemove = row"
+            />
+          </template>
+        </DataTable>
+      </div>
+
+      <!-- Checkout Sidebar -->
+      <aside class="cart-sidebar">
+        <!-- Credit Summary -->
+        <Card v-if="authStore.client" title="Facilité de crédit client">
+          <div class="kv-rows">
+            <div class="kv-row">
+              <span>Code client</span>
+              <strong class="font-mono">{{ authStore.client.code || 'Non attribué' }}</strong>
+            </div>
+            <div class="kv-row">
+              <span>Plafond accordé</span>
+              <strong><Money :amount="authStore.client.creditLimit" /></strong>
+            </div>
+            <div class="kv-row">
+              <span>Encours actuel</span>
+              <strong><Money :amount="authStore.client.currentBalance" /></strong>
+            </div>
+            <div class="kv-row divider-row">
+              <span>Crédit disponible</span>
+              <strong :class="isCreditExceeded ? 'text-danger' : ''">
+                <Money :amount="availableCredit" />
               </strong>
             </div>
+          </div>
 
-            <div v-if="isCreditExceeded && form.paymentMethod === 'ON_CREDIT'" class="credit-alert">
-              ⚠️ Le montant de cette commande dépasse votre plafond disponible de {{ formatCurrency(availableCredit) }}. Veuillez choisir un autre mode de paiement ou contacter le service commercial.
+          <div v-if="isCreditExceeded && form.paymentMethod === 'ON_CREDIT'" class="inline-alert tone-danger mt-alert">
+            <Icon name="alert-triangle" :size="15" />
+            <span>Montant supérieur au crédit disponible. Choisissez un autre mode de règlement.</span>
+          </div>
+        </Card>
+
+        <!-- Order Summary & Checkout Form -->
+        <Card title="Récapitulatif de commande">
+          <div class="kv-rows">
+            <div class="kv-row">
+              <span>Sous-total HT</span>
+              <Money :amount="cartStore.summary.subtotalHt" />
+            </div>
+            <div class="kv-row">
+              <span>TVA estimée</span>
+              <Money :amount="cartStore.summary.totalTva" />
+            </div>
+            <div class="kv-row">
+              <span>Logistique</span>
+              <Badge tone="success">Offerte</Badge>
+            </div>
+            <div class="kv-row divider-row total-row">
+              <span>Total TTC</span>
+              <strong><Money :amount="cartStore.summary.totalTtc" /></strong>
             </div>
           </div>
 
-          <!-- Summary card -->
-          <div class="summary-card">
-            <h3>Récapitulatif de Commande</h3>
+          <form class="checkout-form" @submit.prevent="handleSubmitOrder">
+            <FormField label="Mode de mise à disposition" required>
+              <Select v-model="form.fulfillmentType" :options="fulfillmentOptions" />
+            </FormField>
 
-            <div class="summary-row">
-              <span>Total Articles HT :</span>
-              <span>{{ formatCurrency(cartStore.summary.subtotalHt) }}</span>
-            </div>
-            <div class="summary-row">
-              <span>TVA (estimée 19%) :</span>
-              <span>{{ formatCurrency(cartStore.summary.totalTva) }}</span>
-            </div>
-            <div class="summary-row">
-              <span>Frais de logistique :</span>
-              <span class="text-success">Offert</span>
-            </div>
-            <div class="summary-divider"></div>
-            <div class="summary-row total-ttc-row">
-              <span>Total Général TTC :</span>
-              <span class="total-amount">{{ formatCurrency(cartStore.summary.totalTtc) }}</span>
-            </div>
+            <FormField
+              v-if="form.fulfillmentType === 'DELIVERY'"
+              label="Adresse de livraison"
+              required
+            >
+              <Textarea
+                v-model="form.deliveryAddress"
+                :rows="2"
+                required
+                placeholder="Wilaya, commune, adresse détaillée et contact sur place..."
+              />
+            </FormField>
 
-            <!-- Checkout options form -->
-            <form @submit.prevent="handleSubmitOrder" class="checkout-form">
-              <div class="form-group">
-                <label>Mode de mise à disposition *</label>
-                <div class="radio-group">
-                  <label class="radio-label">
-                    <input type="radio" value="PICKUP" v-model="form.fulfillmentType" />
-                    <span>Retrait direct au Magasin (Comptoir)</span>
-                  </label>
-                  <label class="radio-label">
-                    <input type="radio" value="DELIVERY" v-model="form.fulfillmentType" />
-                    <span>Livraison sur Chantier / Dépôt</span>
-                  </label>
-                </div>
-              </div>
+            <FormField label="Mode de règlement" required>
+              <Select v-model="form.paymentMethod" :options="paymentOptions" />
+            </FormField>
 
-              <div v-if="form.fulfillmentType === 'DELIVERY'" class="form-group">
-                <label for="address">Adresse exacte de livraison *</label>
-                <textarea
-                  id="address"
-                  v-model="form.deliveryAddress"
-                  required
-                  placeholder="Wilaya, commune, adresse détaillée et contact sur place..."
-                  rows="2"
-                  class="form-control"
-                ></textarea>
-              </div>
+            <FormField label="Note ou référence interne">
+              <Input
+                v-model="form.clientNote"
+                placeholder="Ex : N° Bon de commande interne BC-9942"
+              />
+            </FormField>
 
-              <div class="form-group">
-                <label>Mode de règlement convenu *</label>
-                <select v-model="form.paymentMethod" class="form-control">
-                  <option value="ON_CREDIT">À Crédit (Encours selon plafond conventionné)</option>
-                  <option value="CASH">Espèces (Au comptoir)</option>
-                  <option value="CHECK">Chèque d'Entreprise</option>
-                  <option value="TRANSFER">Virement Bancaire</option>
-                </select>
-              </div>
-
-              <div class="form-group">
-                <label for="note">Instructions ou Référence Interne (optionnel)</label>
-                <input
-                  id="note"
-                  type="text"
-                  v-model="form.clientNote"
-                  placeholder="Ex: N° Bon de commande interne BC-9942"
-                  class="form-control"
-                />
-              </div>
-
-              <button
-                type="submit"
-                class="btn btn-primary btn-checkout"
-                :disabled="cartStore.loading || submitting || cartStore.summary.hasStockIssue || (isCreditExceeded && form.paymentMethod === 'ON_CREDIT')"
-              >
-                <span v-if="submitting">Enregistrement en cours...</span>
-                <span v-else>Confirmer & Valider la Commande →</span>
-              </button>
-
-              <div class="terms-note">
-                En confirmant, vous générez un bon de commande officiel soumis à nos conditions générales de vente B2B.
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
+            <Button
+              type="submit"
+              variant="primary"
+              size="default"
+              :loading="submitting"
+              :disabled="
+                cartStore.loading ||
+                cartStore.summary.hasStockIssue ||
+                (isCreditExceeded && form.paymentMethod === 'ON_CREDIT')
+              "
+              class="checkout-btn"
+            >
+              Valider la commande
+            </Button>
+          </form>
+        </Card>
+      </aside>
     </div>
+
+    <!-- Confirm Remove Single Item -->
+    <ConfirmDialog
+      :open="Boolean(itemToRemove)"
+      title="Retirer l'article du panier"
+      message="Cet article sera retiré de votre commande en cours."
+      :entity-name="itemToRemove?.name"
+      confirm-label="Retirer"
+      is-destructive
+      @confirm="confirmRemoveItem"
+      @cancel="itemToRemove = null"
+    />
+
+    <!-- Confirm Clear Cart -->
+    <ConfirmDialog
+      :open="showClearConfirm"
+      title="Vider le panier"
+      message="Tous les articles sélectionnés seront retirés de votre panier."
+      confirm-label="Vider le panier"
+      is-destructive
+      @confirm="confirmClearCart"
+      @cancel="showClearConfirm = false"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
-import { useCartStore, CartItem } from '../../stores/cart.store';
+import { useCartStore, type CartItem } from '../../stores/cart.store';
 import { useAuthStore } from '../../stores/auth.store';
 import { useOrderStore } from '../../stores/order.store';
-import { formatCurrency } from '../../utils/formatters';
+import {
+  PageHeader,
+  Card,
+  DataTable,
+  EmptyState,
+  ConfirmDialog,
+  Button,
+  Badge,
+  Money,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+  Icon,
+  type TableColumn,
+} from '../../components/ui';
 
 const router = useRouter();
 const cartStore = useCartStore();
@@ -283,6 +296,8 @@ const orderStore = useOrderStore();
 
 const submitting = ref(false);
 const submitError = ref<string | null>(null);
+const itemToRemove = ref<CartItem | null>(null);
+const showClearConfirm = ref(false);
 
 const form = ref({
   fulfillmentType: 'PICKUP' as 'PICKUP' | 'DELIVERY',
@@ -291,6 +306,26 @@ const form = ref({
   clientNote: '',
 });
 
+const columns: TableColumn[] = [
+  { key: 'product', label: 'Article', role: 'text' },
+  { key: 'unitPrice', label: 'Prix unit. HT', role: 'numeric' },
+  { key: 'quantity', label: 'Quantité', role: 'text' },
+  { key: 'lineTtc', label: 'Total TTC', role: 'numeric' },
+  { key: 'actions', label: 'Actions', role: 'actions' },
+];
+
+const fulfillmentOptions = [
+  { value: 'PICKUP', label: 'Retrait au magasin (comptoir)' },
+  { value: 'DELIVERY', label: 'Livraison sur chantier / dépôt' },
+];
+
+const paymentOptions = [
+  { value: 'ON_CREDIT', label: 'À crédit (encours conventionné)' },
+  { value: 'CASH', label: 'Espèces (au comptoir)' },
+  { value: 'CHECK', label: 'Chèque d’entreprise' },
+  { value: 'TRANSFER', label: 'Virement bancaire' },
+];
+
 const availableCredit = computed(() => {
   if (!authStore.client) return 0;
   const limit = Number(authStore.client.creditLimit || 0);
@@ -298,15 +333,7 @@ const availableCredit = computed(() => {
   return Math.max(0, limit - bal);
 });
 
-const isCreditExceeded = computed(() => {
-  return cartStore.summary.totalTtc > availableCredit.value;
-});
-
-const availableCreditColor = computed(() => {
-  if (isCreditExceeded.value) return 'text-danger';
-  if (availableCredit.value < 50000) return 'text-warning';
-  return 'text-success';
-});
+const isCreditExceeded = computed(() => cartStore.summary.totalTtc > availableCredit.value);
 
 onMounted(async () => {
   await cartStore.fetchCart();
@@ -319,37 +346,32 @@ async function updateQty(item: CartItem, newQty: number) {
   if (newQty < (item.minOrderQty || 1)) return;
   try {
     await cartStore.updateQuantity(item.productId, newQty);
-  } catch (err: any) {
-    // handled by store
+  } catch {
+    // Handled by store
   }
 }
 
-function onQtyInputChange(item: CartItem, event: Event) {
-  const target = event.target as HTMLInputElement;
-  const val = parseInt(target.value, 10);
-  if (!isNaN(val) && val >= (item.minOrderQty || 1)) {
-    updateQty(item, val);
-  } else {
-    target.value = String(item.quantity);
+function onQtyInput(item: CartItem, val: string | number) {
+  const num = parseInt(String(val), 10);
+  if (!isNaN(num) && num >= (item.minOrderQty || 1)) {
+    updateQty(item, num);
   }
 }
 
-async function handleRemove(productId: number) {
-  if (confirm('Voulez-vous retirer cet article de votre panier ?')) {
-    await cartStore.removeItem(productId);
-  }
+async function confirmRemoveItem() {
+  if (!itemToRemove.value) return;
+  await cartStore.removeItem(itemToRemove.value.productId);
+  itemToRemove.value = null;
 }
 
-async function handleClearCart() {
-  if (confirm('Êtes-vous sûr de vouloir vider l’intégralité de votre panier ?')) {
-    await cartStore.clearCart();
-  }
+async function confirmClearCart() {
+  await cartStore.clearCart();
+  showClearConfirm.value = false;
 }
 
 async function handleSubmitOrder() {
   submitError.value = null;
   submitting.value = true;
-
   try {
     const order = await orderStore.placeOrder({
       fulfillmentType: form.value.fulfillmentType,
@@ -357,11 +379,7 @@ async function handleSubmitOrder() {
       paymentMethod: form.value.paymentMethod,
       clientNote: form.value.clientNote || undefined,
     });
-
-    // Refresh cart in store
     await cartStore.fetchCart();
-
-    // Redirect to visual order tracking page
     router.push(`/portal/orders/${order.id}`);
   } catch (err: any) {
     submitError.value = err.message || 'Une erreur est survenue lors de la validation.';
@@ -373,480 +391,180 @@ async function handleSubmitOrder() {
 
 <style scoped>
 .cart-page {
-  padding: 2rem 0 4rem;
-  background-color: var(--color-bg);
-  min-height: calc(100vh - 160px);
-}
-
-.page-header {
-  margin-bottom: 2rem;
-}
-
-.breadcrumb {
   display: flex;
-  gap: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
-  margin-bottom: 0.5rem;
+  flex-direction: column;
+  gap: var(--space-5);
 }
 
-.breadcrumb a {
-  color: var(--color-primary);
-  text-decoration: none;
-}
-
-.breadcrumb .active {
-  color: var(--color-text);
-  font-weight: 500;
-}
-
-.page-title {
-  font-size: 1.75rem;
-  font-weight: 700;
-  color: var(--color-text);
-}
-
-/* Empty state */
-.empty-cart-card {
-  background: white;
-  border-radius: 12px;
-  padding: 4rem 2rem;
-  text-align: center;
-  border: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  max-width: 600px;
-  margin: 2rem auto;
-}
-
-.empty-icon {
-  font-size: 4rem;
-  margin-bottom: 1rem;
-}
-
-.empty-cart-card h2 {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin-bottom: 0.5rem;
-}
-
-.empty-cart-card p {
-  color: var(--color-text-muted);
-  margin-bottom: 1.5rem;
-}
-
-/* Cart layout */
 .cart-layout {
   display: grid;
-  grid-template-columns: 1fr 380px;
-  gap: 2rem;
+  grid-template-columns: 1fr 360px;
+  gap: var(--space-5);
   align-items: start;
 }
 
-@media (max-width: 992px) {
-  .cart-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.cart-card {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  overflow: hidden;
-}
-
-.card-header {
+.cart-items-col,
+.cart-sidebar {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid var(--color-border);
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
-.card-header h2 {
-  font-size: 1.15rem;
-  font-weight: 600;
-  margin: 0;
+.inline-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-sm);
 }
 
-.btn-text {
-  background: none;
-  border: none;
-  cursor: pointer;
-  font-size: 0.875rem;
-  padding: 0;
+.inline-alert p {
+  margin: 2px 0 0;
+  font-size: var(--font-size-xs);
+  color: inherit;
 }
 
-.text-danger {
-  color: var(--color-danger, #e53935);
+.inline-alert.tone-warning {
+  background-color: var(--color-warning-tint);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning-text);
 }
 
-.text-warning {
-  color: var(--color-warning, #f59e0b);
+.inline-alert.tone-danger {
+  background-color: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
-.text-success {
-  color: var(--color-success, #10b981);
-}
-
-/* Table styles */
-.table-responsive {
-  overflow-x: auto;
-}
-
-.cart-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.cart-table th {
-  background: #f8fafc;
-  padding: 0.875rem 1.25rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  text-align: left;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.cart-table td {
-  padding: 1.25rem;
-  border-bottom: 1px solid var(--color-border);
-  vertical-align: middle;
-}
-
-.row-warning {
-  background-color: #fffbeb;
+.mt-alert {
+  margin-top: var(--space-3);
 }
 
 .product-cell {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-3);
 }
 
-.product-img {
-  width: 60px;
-  height: 60px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
+.product-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-line);
+  background-color: var(--color-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f8fafc;
+  overflow: hidden;
   flex-shrink: 0;
 }
 
-.product-img img {
+.product-thumb img {
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-.img-placeholder {
-  font-size: 1.5rem;
-}
-
-.product-details {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.product-name {
-  font-weight: 600;
-  color: var(--color-text);
-  text-decoration: none;
-  font-size: 0.95rem;
-}
-
-.product-name:hover {
-  color: var(--color-primary);
+.thumb-icon {
+  color: var(--color-text-muted);
 }
 
 .product-meta {
   display: flex;
-  gap: 0.35rem;
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.box-badge {
-  background: #e2e8f0;
-  padding: 1px 6px;
-  border-radius: 4px;
+.product-link {
+  font-weight: 600;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.product-link:hover {
+  text-decoration: underline;
+}
+
+.meta-sub {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.stock-warn-note {
+  font-size: var(--font-size-xs);
+  color: var(--color-warning-text);
   font-weight: 500;
 }
 
-.stock-warning {
-  font-size: 0.75rem;
-  color: #b45309;
-  font-weight: 500;
-  margin-top: 2px;
-}
-
-.price-cell {
-  font-size: 0.95rem;
-}
-
-.price-ht {
-  font-weight: 600;
-}
-
-.tva-label {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-/* Stepper */
-.qty-stepper {
-  display: flex;
-  align-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  overflow: hidden;
-  width: 110px;
-}
-
-.stepper-btn {
-  background: #f1f5f9;
-  border: none;
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.stepper-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.stepper-input {
-  width: 46px;
-  height: 32px;
-  border: none;
-  text-align: center;
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.min-qty-hint {
-  font-size: 0.7rem;
-  color: var(--color-text-muted);
-  margin-top: 2px;
-}
-
-.line-ttc {
-  font-weight: 700;
-  font-size: 1rem;
-  color: var(--color-primary);
-}
-
-.line-ht-sub {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-}
-
-.delete-btn {
-  background: none;
-  border: none;
-  color: var(--color-text-muted);
-  font-size: 1.1rem;
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-
-.delete-btn:hover {
-  background: #fee2e2;
-  color: #ef4444;
-}
-
-/* Alerts */
-.alert-box {
-  display: flex;
-  gap: 1rem;
-  padding: 1rem 1.25rem;
-  border-radius: 8px;
-  margin-bottom: 1.25rem;
-}
-
-.alert-warning {
-  background: #fffbeb;
-  border: 1px solid #fef3c7;
-  color: #92400e;
-}
-
-.alert-error {
-  background: #fef2f2;
-  border: 1px solid #fee2e2;
-  color: #991b1b;
-}
-
-.alert-icon {
-  font-size: 1.25rem;
-}
-
-.alert-body p {
-  margin: 0.25rem 0 0;
-  font-size: 0.875rem;
-}
-
-/* Sidebar cards */
-.cart-sidebar {
+.stack-right {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  align-items: flex-end;
+  gap: 2px;
 }
 
-.credit-summary-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 1.25rem;
+.qty-control {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
-.credit-header {
+.qty-input {
+  width: 64px;
+}
+
+.strong-text {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.kv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.kv-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.95rem;
-  margin-bottom: 0.875rem;
-  color: #1e293b;
-}
-
-.credit-row {
-  display: flex;
   justify-content: space-between;
-  font-size: 0.85rem;
-  margin-bottom: 0.4rem;
-  color: var(--color-text-muted);
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
-.credit-divider {
-  height: 1px;
-  background: #e2e8f0;
-  margin: 0.6rem 0;
+.divider-row {
+  padding-top: var(--space-2);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--color-line);
+  color: var(--color-ink);
 }
 
-.credit-row.available {
-  font-size: 0.9rem;
-  color: var(--color-text);
-  font-weight: 500;
+.total-row {
+  font-size: var(--font-size-md);
 }
 
-.credit-alert {
-  margin-top: 0.75rem;
-  font-size: 0.8rem;
-  background: #fee2e2;
-  color: #b91c1c;
-  padding: 0.5rem;
-  border-radius: 6px;
+.text-danger {
+  color: var(--color-danger-text);
 }
 
-.summary-card {
-  background: white;
-  border-radius: 12px;
-  border: 1px solid var(--color-border);
-  padding: 1.5rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-}
-
-.summary-card h3 {
-  font-size: 1.15rem;
-  font-weight: 600;
-  margin-bottom: 1.25rem;
-  color: var(--color-text);
-}
-
-.summary-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.9rem;
-  margin-bottom: 0.6rem;
-  color: var(--color-text-muted);
-}
-
-.summary-divider {
-  height: 1px;
-  background: var(--color-border);
-  margin: 1rem 0;
-}
-
-.total-ttc-row {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--color-text);
-  margin-bottom: 1.5rem;
-}
-
-.total-amount {
-  color: var(--color-primary);
-  font-size: 1.35rem;
-}
-
-/* Checkout Form */
 .checkout-form {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
 }
 
-.form-group label {
-  display: block;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--color-text);
-  margin-bottom: 0.4rem;
-}
-
-.radio-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.radio-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-  font-weight: normal;
-  cursor: pointer;
-}
-
-.form-control {
+.checkout-btn {
   width: 100%;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  font-size: 0.875rem;
-  outline: none;
 }
 
-.form-control:focus {
-  border-color: var(--color-primary);
-}
-
-.btn-checkout {
-  width: 100%;
-  padding: 0.875rem;
-  font-size: 1rem;
-  font-weight: 600;
-  margin-top: 0.5rem;
-}
-
-.terms-note {
-  font-size: 0.75rem;
-  color: var(--color-text-muted);
-  text-align: center;
-  margin-top: 0.5rem;
+@media (max-width: 960px) {
+  .cart-layout {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -107,7 +107,7 @@ watch(
 .backdrop-overlay {
   position: absolute;
   inset: 0;
-  background-color: rgba(15, 23, 42, 0.6);
+  background-color: var(--color-backdrop);
   backdrop-filter: blur(2px);
 }
 

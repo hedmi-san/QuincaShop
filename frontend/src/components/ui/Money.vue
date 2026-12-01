@@ -1,6 +1,7 @@
 <template>
   <span
-    class="ui-money font-mono"
+    class="ui-money"
+    dir="ltr"
     :class="{
       'is-positive': highlightPositive && isPositive,
       'is-alert': highlightNegative && isNegative,
