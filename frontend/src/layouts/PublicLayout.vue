@@ -528,7 +528,7 @@ function logout() {
 .header-search {
   flex: 1;
   max-width: 480px;
-  min-width: 200px;
+  min-width: 140px;
 }
 
 .header-search-control {
@@ -540,6 +540,7 @@ function logout() {
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
+  flex-wrap: wrap;
 }
 
 .nav-action-btn {
@@ -745,6 +746,10 @@ function logout() {
 .user-name {
   font-weight: 600;
   color: var(--color-ink);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .logout-btn {
@@ -937,6 +942,12 @@ function logout() {
 }
 
 /* Responsive Adjustments */
+@media (max-width: 1120px) {
+  .user-pill {
+    display: none;
+  }
+}
+
 @media (max-width: 768px) {
   .announcement-bar {
     height: auto;

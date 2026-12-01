@@ -201,6 +201,8 @@ function formatCellNum(val: any, col: TableColumn) {
   display: flex;
   flex-direction: column;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   background-color: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
@@ -221,7 +223,7 @@ function formatCellNum(val: any, col: TableColumn) {
 
 /* Table Header: 12px muted 500, sentence case, sticky, NO bold/uppercase */
 .ui-data-table th {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3);
   background-color: var(--color-subtle);
   border-bottom: 1px solid var(--color-line);
   font-family: var(--font-sans);
@@ -262,8 +264,8 @@ function formatCellNum(val: any, col: TableColumn) {
 }
 
 .ui-data-table td {
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--font-size-base);
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
   color: var(--color-ink);
   vertical-align: middle;
 }

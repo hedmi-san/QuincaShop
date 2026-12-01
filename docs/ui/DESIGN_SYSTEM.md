@@ -10,13 +10,13 @@
 
 All tokens are defined in `frontend/src/assets/styles/variables.css`. Hex literals, pixel font sizes outside tokens, or arbitrary shadows outside tokens are strictly blacklisted.
 
-### 1.1 Named Palette
-- `--color-ink`: `#0f172a` (Primary technical text, high contrast)
-- `--color-surface`: `#ffffff` (Card, input, dialog surface)
-- `--color-subtle`: `#f8fafc` (Muted canvas background, alternating table rows)
-- `--color-line`: `#e2e8f0` (Machined border seams)
-- `--color-brand`: `#12161a` (Admin sidebar, dark navigation bar)
-- `--color-accent`: `#d97706` (Safety cadmium amber accent from physical logo)
+### 1.1 Named Palette (ERPNext / Frappe Desk Minimalist)
+- `--color-ink`: `#171717` (Deep neutral charcoal ink, high contrast)
+- `--color-surface`: `#ffffff` (Pure crisp white workspace, cards, dialogs)
+- `--color-subtle`: `#f8f8f8` (Light neutral sidebar, subtle table headers, hover wash)
+- `--color-muted-fill`: `#f3f3f3` (Flat filled filter inputs, empty-state icon badges)
+- `--color-line`: `#ededed` (Crisp hairline borders and dividers)
+- `--color-brand`: `#171717` (Primary solid charcoal action CTA)
 
 ### 1.2 Semantic Tones (Contrast >= 4.5:1)
 - **Success:** `--color-success-text` (`#166534`) on `--color-success-tint` (`#f0fdf4`) with border `--color-success-border` (`#bbf7d0`)

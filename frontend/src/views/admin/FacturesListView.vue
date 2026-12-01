@@ -38,11 +38,10 @@
       @empty-action="openCreateModal"
     >
       <template #cell-facture_number="{ row }">
-        <span class="doc-number font-mono">{{ row.facture_number }}</span>
-      </template>
-
-      <template #cell-doc_type="{ row }">
-        <Badge tone="neutral">{{ getDocTypeLabel(row.doc_type) }}</Badge>
+        <div class="doc-id-cell">
+          <span class="doc-number font-mono">{{ row.facture_number }}</span>
+          <Badge tone="neutral">{{ getDocTypeLabel(row.doc_type) }}</Badge>
+        </div>
       </template>
 
       <template #cell-created_at="{ row }">
@@ -64,19 +63,14 @@
         <Badge tone="neutral">{{ getPaymentLabel(row.payment_mode) }}</Badge>
       </template>
 
-      <template #cell-total_ht="{ row }">
-        <Money :amount="row.total_ht" />
-      </template>
-
-      <template #cell-timbre="{ row }">
-        <Money v-if="Number(row.timbre) > 0" :amount="row.timbre" />
-        <span v-else class="text-muted">—</span>
-      </template>
-
       <template #cell-total_ttc="{ row }">
-        <span class="total-strong">
-          <Money :amount="row.total_ttc" />
-        </span>
+        <div class="amount-stack">
+          <span class="total-strong"><Money :amount="row.total_ttc" /></span>
+          <span class="amount-sub">
+            HT : <Money :amount="row.total_ht" />
+            <template v-if="Number(row.timbre) > 0"> • Timbre : <Money :amount="row.timbre" /></template>
+          </span>
+        </div>
       </template>
 
       <template #cell-status="{ row }">
@@ -241,13 +235,10 @@ const factureToVoid = ref<Facture | null>(null);
 
 const columns: TableColumn[] = [
   { key: 'facture_number', label: 'N° document', role: 'id' },
-  { key: 'doc_type', label: 'Type', role: 'status' },
   { key: 'created_at', label: 'Date', role: 'id' },
   { key: 'client_name', label: 'Client', role: 'text' },
   { key: 'order_number', label: 'Commande', role: 'id' },
   { key: 'payment_mode', label: 'Règlement', role: 'status' },
-  { key: 'total_ht', label: 'Montant HT', role: 'numeric' },
-  { key: 'timbre', label: 'Timbre', role: 'numeric' },
   { key: 'total_ttc', label: 'Total TTC', role: 'numeric' },
   { key: 'status', label: 'Statut', role: 'status' },
   { key: 'actions', label: 'Actions', role: 'actions' },
@@ -409,9 +400,29 @@ onMounted(() => {
   flex-direction: column;
 }
 
+.doc-id-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
 .doc-number {
   font-weight: 600;
   color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.amount-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.amount-sub {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
   white-space: nowrap;
 }
 

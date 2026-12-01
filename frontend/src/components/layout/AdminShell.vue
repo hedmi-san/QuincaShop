@@ -933,6 +933,7 @@ async function onNotifClick(n: NotificationItem) {
   padding: var(--space-5);
   max-width: 1440px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
 }
 
