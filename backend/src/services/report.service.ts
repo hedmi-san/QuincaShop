@@ -46,13 +46,21 @@ export async function getDashboardKpis() {
   `);
   const mtd = mtdRes.rows[0];
 
-  // 1.3 Month-to-Date Payments Received (Versements encaissés)
+  // 1.3 Month-to-Date Payments Received (Versements encaissés) & Refunds Issued (Remboursements)
   const paymentsRes = await query(`
     SELECT COALESCE(SUM(amount), 0)::float AS payments_received
     FROM client_payments
     WHERE payment_date >= DATE_TRUNC('month', CURRENT_DATE)
   `);
   const mtdPayments = paymentsRes.rows[0].payments_received;
+
+  const refundsRes = await query(`
+    SELECT COALESCE(SUM(amount), 0)::float AS refunds_issued
+    FROM client_refunds
+    WHERE refund_date >= DATE_TRUNC('month', CURRENT_DATE)
+  `);
+  const mtdRefunds = refundsRes.rows[0].refunds_issued;
+  const mtdNetCash = round2(mtdPayments - mtdRefunds);
 
   // 1.4 Pending Client Approvals Count
   const pendingClientsRes = await query(`
@@ -119,6 +127,8 @@ export async function getDashboardKpis() {
       revenueHt: round2(mtd.revenue_ht),
       ordersCount: mtd.orders_count,
       paymentsReceived: round2(mtdPayments),
+      refundsIssued: round2(mtdRefunds),
+      netCashCollected: mtdNetCash,
     },
     alerts: {
       pendingClientsCount,
@@ -164,27 +174,43 @@ export async function getIncomeStatement(fromStr?: string, toStr?: string) {
   );
   const totalTimbre = timbreRes.rows[0].total_timbre;
 
-  // 2.2 Credit Notes (Avoirs / Annulations)
-  const creditNotesRes = await query(
+  // 2.2 Merchandise Returns & Standalone Credit Notes (Avoirs / Retours)
+  const returnsRes = await query(
+    `SELECT
+       COALESCE(SUM(total_ht), 0)::float AS returns_ht,
+       COALESCE(SUM(total_tva), 0)::float AS returns_tva,
+       COALESCE(SUM(total_ttc), 0)::float AS returns_ttc,
+       COUNT(*)::int AS returns_count
+     FROM order_returns
+     WHERE DATE(created_at) BETWEEN $1 AND $2`,
+    [fromDate, toDate]
+  );
+  const returnsData = returnsRes.rows[0];
+
+  // Legacy / non-return CREDIT_NOTE entries (avoid double counting returns already in order_returns)
+  const otherCreditNotesRes = await query(
     `SELECT
        COALESCE(SUM(credit), 0)::float AS total_credit_notes,
        COUNT(*)::int AS credit_notes_count
      FROM client_transactions
      WHERE type = 'CREDIT_NOTE'
+       AND (reference_type IS NULL OR reference_type <> 'RETURN')
        AND DATE(transaction_date) BETWEEN $1 AND $2`,
     [fromDate, toDate]
   );
-  const creditNotes = creditNotesRes.rows[0];
+  const otherCreditNotes = otherCreditNotesRes.rows[0];
 
   const grossRevenueHT = round2(sales.total_ht);
-  const creditNotesTotal = round2(creditNotes.total_credit_notes);
+  const returnsHT = round2(returnsData.returns_ht || 0);
+  const creditNotesTotal = round2(returnsHT + Number(otherCreditNotes.total_credit_notes || 0));
   const netRevenueHT = round2(Math.max(0, grossRevenueHT - creditNotesTotal));
-  const revenueTTC = round2(sales.total_ttc);
+  const tvaCollectedNet = round2(Math.max(0, Number(sales.total_tva || 0) - Number(returnsData.returns_tva || 0)));
+  const revenueTTC = round2(Math.max(0, Number(sales.total_ttc || 0) - Number(returnsData.returns_ttc || 0)));
 
-  // 2.3 Cost of Goods Sold (COGS / Coût d'achat des marchandises vendues)
+  // 2.3 Cost of Goods Sold (COGS) minus restocked returned items' purchase_price_snapshot
   const cogsRes = await query(
     `SELECT
-       COALESCE(SUM(oi.quantity * p.purchase_price), 0)::float AS cogs
+       COALESCE(SUM(oi.quantity * CASE WHEN oi.purchase_price_snapshot > 0 THEN oi.purchase_price_snapshot ELSE p.purchase_price END), 0)::float AS cogs
      FROM order_items oi
      JOIN orders o ON o.id = oi.order_id
      JOIN products p ON p.id = oi.product_id
@@ -192,7 +218,20 @@ export async function getIncomeStatement(fromStr?: string, toStr?: string) {
        AND DATE(o.created_at) BETWEEN $1 AND $2`,
     [fromDate, toDate]
   );
-  const cogs = round2(cogsRes.rows[0].cogs);
+  const grossCogs = round2(cogsRes.rows[0].cogs);
+
+  const returnedCogsRes = await query(
+    `SELECT
+       COALESCE(SUM(ori.quantity * CASE WHEN ori.purchase_price_snapshot > 0 THEN ori.purchase_price_snapshot ELSE p.purchase_price END), 0)::float AS returned_cogs
+     FROM order_return_items ori
+     JOIN order_returns r ON r.id = ori.return_id
+     JOIN products p ON p.id = ori.product_id
+     WHERE ori.restock = true
+       AND DATE(r.created_at) BETWEEN $1 AND $2`,
+    [fromDate, toDate]
+  );
+  const returnedStockCogs = round2(returnedCogsRes.rows[0].returned_cogs || 0);
+  const cogs = round2(Math.max(0, grossCogs - returnedStockCogs));
 
   // 2.4 Gross Commercial Margin
   const grossMargin = round2(netRevenueHT - cogs);
@@ -251,14 +290,18 @@ export async function getIncomeStatement(fromStr?: string, toStr?: string) {
     revenue: {
       grossRevenueHT,
       creditNotes: creditNotesTotal,
+      returnsHT,
+      returnsCount: returnsData.returns_count || 0,
       netRevenueHT,
-      tvaCollected: round2(sales.total_tva),
+      tvaCollected: tvaCollectedNet,
       timbreFiscal: round2(totalTimbre),
       revenueTTC,
       ordersCount: sales.orders_count,
     },
     cogs: {
       total: cogs,
+      grossCogs,
+      returnedStockCogs,
     },
     grossMargin: {
       amount: grossMargin,

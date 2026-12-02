@@ -12,6 +12,8 @@ export interface DashboardKpis {
     revenueHt: number;
     ordersCount: number;
     paymentsReceived: number;
+    refundsIssued?: number;
+    netCashCollected?: number;
   };
   alerts: {
     pendingClientsCount: number;
@@ -38,13 +40,19 @@ export interface IncomeStatement {
   revenue: {
     grossRevenueHT: number;
     creditNotes: number;
+    returnsHT?: number;
+    returnsCount?: number;
     netRevenueHT: number;
     tvaCollected: number;
     timbreFiscal: number;
     revenueTTC: number;
     ordersCount: number;
   };
-  cogs: { total: number };
+  cogs: {
+    total: number;
+    grossCogs?: number;
+    returnedStockCogs?: number;
+  };
   grossMargin: { amount: number; percentage: number };
   overheadExpenses: {
     total: number;

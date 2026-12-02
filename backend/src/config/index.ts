@@ -12,5 +12,6 @@ export const config = {
   puppeteerExecutablePath: process.env.PUPPETEER_EXECUTABLE_PATH || '',
   companyCurrency: process.env.COMPANY_CURRENCY || 'DZD',
   defaultTva: parseFloat(process.env.DEFAULT_TVA || '19.00'),
+  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
 };
 

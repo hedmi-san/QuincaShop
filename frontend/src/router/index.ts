@@ -113,6 +113,10 @@ const routes = [
         component: () => import('../views/admin/FacturesListView.vue'),
       },
       {
+        path: 'clients',
+        redirect: '/admin/clients/pending',
+      },
+      {
         path: 'clients/pending',
         name: 'PendingClients',
         component: () => import('../views/admin/PendingClientsView.vue'),
@@ -167,6 +171,11 @@ const routes = [
     path: '/register',
     name: 'Register',
     component: () => import('../views/auth/RegisterView.vue'),
+  },
+  {
+    path: '/activate-account',
+    name: 'ActivateAccount',
+    component: () => import('../views/auth/ActivateAccountView.vue'),
   },
   {
     path: '/:pathMatch(.*)*',

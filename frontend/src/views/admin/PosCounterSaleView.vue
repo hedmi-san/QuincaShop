@@ -156,7 +156,7 @@
                 class="mode-btn"
                 @click="setCustomerMode('ACCOUNT')"
               >
-                Compte B2B agréé
+                Client nommé
               </Button>
             </div>
 
@@ -169,21 +169,39 @@
               </div>
             </div>
 
-            <!-- B2B Account dropdown -->
+            <!-- Named client dropdown + Quick-Create button -->
             <div v-else class="client-b2b-box">
-              <FormField label="Client professionnel agréé" required>
-                <Select
-                  v-model="selectedClientId"
-                  :options="b2bClientOptions"
-                  placeholder="Rechercher par raison sociale ou code..."
-                />
-              </FormField>
+              <div class="named-client-header">
+                <span class="named-client-label">Client nommé (B2B ou particulier)</span>
+                <Button
+                  variant="ghost"
+                  size="dense"
+                  icon="plus"
+                  @click="showQuickClientModal = true"
+                >
+                  Nouveau client
+                </Button>
+              </div>
+              <Select
+                v-model="selectedClientId"
+                :options="b2bClientOptions"
+                placeholder="Rechercher par nom, société ou code..."
+              />
 
               <!-- Client balance summary -->
               <div v-if="activeClient" class="client-credit-meta">
                 <div class="credit-metric">
-                  <span class="text-muted">Encours de dette :</span>
-                  <Money :amount="activeClient.current_balance || 0" />
+                  <span class="text-muted">
+                    {{ Number(activeClient.current_balance) < 0 ? 'Avoir client :' : 'Encours livré :' }}
+                  </span>
+                  <Money
+                    :amount="Math.abs(Number(activeClient.current_balance || 0))"
+                    :highlight-positive="Number(activeClient.current_balance) < 0"
+                  />
+                </div>
+                <div v-if="Number(activeClient.pending_credit_exposure) > 0" class="credit-metric">
+                  <span class="text-muted">Commandes crédit en cours :</span>
+                  <Money :amount="activeClient.pending_credit_exposure" />
                 </div>
                 <div class="credit-metric">
                   <span class="text-muted">Plafond autorisé :</span>
@@ -329,15 +347,58 @@
                 icon="clock"
                 class="pay-btn"
                 :disabled="customerMode === 'WALKIN'"
-                :title="customerMode === 'WALKIN' ? 'Crédit réservé aux comptes B2B agréés' : ''"
-                @click="customerMode !== 'WALKIN' && (paymentMethod = 'ON_CREDIT')"
+                :title="customerMode === 'WALKIN' ? 'Crédit réservé aux clients nommés' : ''"
+                @click="selectCreditMethod"
               >
                 À crédit
               </Button>
             </div>
 
+            <!-- Partial payment (Acompte / Paiement mixte) for named clients -->
+            <div
+              v-if="customerMode === 'ACCOUNT' && paymentMethod !== 'ON_CREDIT' && cartItems.length > 0"
+              class="partial-payment-box"
+            >
+              <div class="partial-mode-toggle" role="group" aria-label="Mode d'encaissement">
+                <Button
+                  :variant="!isPartialPayment ? 'primary' : 'secondary'"
+                  size="dense"
+                  class="partial-toggle-btn"
+                  @click="isPartialPayment = false"
+                >
+                  Paiement intégral
+                </Button>
+                <Button
+                  :variant="isPartialPayment ? 'primary' : 'secondary'"
+                  size="dense"
+                  class="partial-toggle-btn"
+                  @click="enablePartialPayment"
+                >
+                  Acompte (partiel)
+                </Button>
+              </div>
+
+              <div v-if="isPartialPayment" class="partial-fields">
+                <FormField label="Montant encaissé maintenant (DA)">
+                  <Input
+                    v-model.number="partialAmountPaid"
+                    type="number"
+                    min="0"
+                    :max="totals.grandTotal"
+                    step="100"
+                    size="dense"
+                    placeholder="0,00"
+                  />
+                </FormField>
+                <div class="partial-remainder-row">
+                  <span class="text-muted">Reste porté à crédit :</span>
+                  <Money :amount="unpaidRemainder" class="font-bold" />
+                </div>
+              </div>
+            </div>
+
             <!-- Cash tendered & change calculation -->
-            <div v-if="paymentMethod === 'CASH'" class="cash-calculator-box">
+            <div v-if="paymentMethod === 'CASH' && effectiveAmountPaid > 0" class="cash-calculator-box">
               <FormField label="Espèces remises par le client">
                 <Input
                   v-model.number="amountTendered"
@@ -348,9 +409,9 @@
                 />
               </FormField>
 
-              <div v-if="amountTendered > totals.grandTotal" class="change-due-row">
+              <div v-if="amountTendered > effectiveAmountPaid" class="change-due-row">
                 <span class="change-label">Monnaie à rendre :</span>
-                <Money :amount="amountTendered - totals.grandTotal" class="tone-success font-bold" />
+                <Money :amount="amountTendered - effectiveAmountPaid" class="tone-success font-bold" />
               </div>
             </div>
 
@@ -474,6 +535,14 @@
               <span class="font-bold">Total net TTC :</span>
               <Money :amount="completedSale.order.total_ttc" class="font-bold" />
             </div>
+            <div v-if="completedSale.payment.remainingCreditDue > 0" class="r-total-row">
+              <span class="text-muted">Montant encaissé :</span>
+              <Money :amount="completedSale.payment.amountPaid" />
+            </div>
+            <div v-if="completedSale.payment.remainingCreditDue > 0" class="r-total-row">
+              <span class="font-bold">Reste porté à crédit :</span>
+              <Money :amount="completedSale.payment.remainingCreditDue" class="font-bold" />
+            </div>
             <div v-if="completedSale.payment.changeAmount > 0" class="r-total-row text-muted">
               <span>Monnaie rendue :</span>
               <Money :amount="completedSale.payment.changeAmount" />
@@ -497,6 +566,14 @@
       </template>
     </Modal>
 
+    <!-- Quick Create Named Client Modal (preserves active POS cart) -->
+    <ClientFormModal
+      :open="showQuickClientModal"
+      mode="create"
+      @close="showQuickClientModal = false"
+      @saved="onQuickClientCreated"
+    />
+
     <!-- Toast Notification -->
     <Toast
       v-if="toastMessage"
@@ -510,6 +587,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import api from '../../services/api';
+import ClientFormModal from '../../components/admin/ClientFormModal.vue';
 import {
   PageHeader,
   Button,
@@ -560,10 +638,13 @@ const cartItems = ref<CartItem[]>([]);
 
 // Payment
 const paymentMethod = ref<'CASH' | 'CHECK' | 'TRANSFER' | 'ON_CREDIT'>('CASH');
+const isPartialPayment = ref(false);
+const partialAmountPaid = ref<number>(0);
 const amountTendered = ref<number>(0);
 const issueFacture = ref(false);
 
 // Modals
+const showQuickClientModal = ref(false);
 const showClearCartDialog = ref(false);
 const showSuccessModal = ref(false);
 const completedSale = ref<any>(null);
@@ -582,28 +663,46 @@ function showToast(msg: string, tone: 'success' | 'danger' | 'warning' | 'info' 
 
 // Computed
 const b2bClientOptions = computed(() => [
-  { value: '', label: '— Sélectionner un client agréé —' },
-  ...b2bClients.value.map((c) => ({
-    value: c.id,
-    label: `[${c.code}] ${c.name} (${c.wilaya || 'N/A'})`,
-  })),
+  { value: '', label: '— Sélectionner un client nommé —' },
+  ...b2bClients.value.map((c) => {
+    const typeTag = c.client_type === 'INDIVIDUAL' ? 'Part.' : 'B2B';
+    return {
+      value: c.id,
+      label: `[${c.code}] ${c.name} (${typeTag}${c.wilaya ? ' • ' + c.wilaya : ''})`,
+    };
+  }),
 ]);
 
 const activeClient = computed(() => {
   if (customerMode.value === 'WALKIN') return defaultClient.value;
-  return b2bClients.value.find((c) => c.id === selectedClientId.value) || null;
+  return b2bClients.value.find((c) => c.id === Number(selectedClientId.value)) || null;
 });
 
 const remainingCredit = computed(() => {
   if (!activeClient.value) return 0;
   const limit = Number(activeClient.value.credit_limit || 0);
   const bal = Number(activeClient.value.current_balance || 0);
-  return limit - bal;
+  const pending = Number(activeClient.value.pending_credit_exposure || 0);
+  return Math.round((limit - bal - pending) * 100) / 100;
+});
+
+const effectiveAmountPaid = computed(() => {
+  if (paymentMethod.value === 'ON_CREDIT') return 0;
+  if (customerMode.value === 'ACCOUNT' && isPartialPayment.value) {
+    const raw = Number(partialAmountPaid.value || 0);
+    return Math.min(totals.value.grandTotal, Math.max(0, Math.round(raw * 100) / 100));
+  }
+  return totals.value.grandTotal;
+});
+
+const unpaidRemainder = computed(() => {
+  return Math.max(0, Math.round((totals.value.grandTotal - effectiveAmountPaid.value) * 100) / 100);
 });
 
 const isCreditExceeded = computed(() => {
-  if (paymentMethod.value !== 'ON_CREDIT') return false;
-  return totals.value.grandTotal > remainingCredit.value;
+  if (unpaidRemainder.value <= 0) return false;
+  if (customerMode.value === 'WALKIN') return true;
+  return unpaidRemainder.value > remainingCredit.value;
 });
 
 const filteredProducts = computed(() => {
@@ -725,6 +824,7 @@ function setCustomerMode(mode: 'WALKIN' | 'ACCOUNT') {
   customerMode.value = mode;
   if (mode === 'WALKIN') {
     selectedClientId.value = defaultClient.value?.id || null;
+    isPartialPayment.value = false;
     if (paymentMethod.value === 'ON_CREDIT') {
       paymentMethod.value = 'CASH';
     }
@@ -733,21 +833,44 @@ function setCustomerMode(mode: 'WALKIN' | 'ACCOUNT') {
   }
 }
 
+function selectCreditMethod() {
+  if (customerMode.value === 'WALKIN') return;
+  paymentMethod.value = 'ON_CREDIT';
+  isPartialPayment.value = false;
+}
+
+function enablePartialPayment() {
+  isPartialPayment.value = true;
+  if (!partialAmountPaid.value || partialAmountPaid.value >= totals.value.grandTotal) {
+    partialAmountPaid.value = Math.round((totals.value.grandTotal / 2) * 100) / 100;
+  }
+}
+
+async function onQuickClientCreated(created: any) {
+  showQuickClientModal.value = false;
+  await loadInitData();
+  customerMode.value = 'ACCOUNT';
+  selectedClientId.value = created.id;
+  showToast(`Client « ${created.name} » (${created.code}) créé et sélectionné.`);
+}
+
 // Submit Sale
 async function submitSale() {
   if (cartItems.value.length === 0) return;
 
   if (customerMode.value === 'ACCOUNT' && !selectedClientId.value) {
-    showToast('Veuillez sélectionner un compte client agréé', 'warning');
+    showToast('Veuillez sélectionner ou créer un client nommé', 'warning');
     return;
   }
 
   submitting.value = true;
   try {
-    const payload = {
-      clientId: customerMode.value === 'ACCOUNT' ? selectedClientId.value : undefined,
+    const payload: Record<string, any> = {
+      clientId: customerMode.value === 'ACCOUNT' ? Number(selectedClientId.value) : undefined,
       paymentMethod: paymentMethod.value,
-      amountTendered: paymentMethod.value === 'CASH' && amountTendered.value > 0 ? amountTendered.value : undefined,
+      amountPaid: effectiveAmountPaid.value,
+      amountTendered:
+        paymentMethod.value === 'CASH' && amountTendered.value > 0 ? amountTendered.value : undefined,
       issueFacture: issueFacture.value,
       items: cartItems.value.map((i) => ({
         productId: i.productId,
@@ -761,7 +884,7 @@ async function submitSale() {
       completedSale.value = res.data.data;
       showSuccessModal.value = true;
       showToast(`Vente ${res.data.data.order.order_number} enregistrée`);
-      await reloadCatalog();
+      await Promise.all([reloadCatalog(), loadInitData()]);
     }
   } catch (err: any) {
     const msg = err.response?.data?.error?.message || 'Erreur lors de la validation de la vente';
@@ -776,6 +899,8 @@ function resetForNextSale() {
   customerMode.value = 'WALKIN';
   selectedClientId.value = defaultClient.value?.id || null;
   paymentMethod.value = 'CASH';
+  isPartialPayment.value = false;
+  partialAmountPaid.value = 0;
   amountTendered.value = 0;
   issueFacture.value = false;
   completedSale.value = null;
@@ -854,6 +979,53 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: var(--space-3, 12px);
+}
+
+.named-client-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.named-client-label {
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.partial-payment-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+}
+
+.partial-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.partial-toggle-btn {
+  width: 100%;
+}
+
+.partial-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.partial-remainder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--font-size-sm);
 }
 
 .pos-layout {
@@ -1033,6 +1205,7 @@ onMounted(async () => {
   line-height: 1.4;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: 36px;

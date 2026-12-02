@@ -2,7 +2,9 @@ import { Router, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth.middleware.js';
 import * as orderService from '../services/order.service.js';
-import { query, withTransaction, round2 } from '../db/index.js';
+import * as returnService from '../services/return.service.js';
+import { getClientEffectiveExposure } from '../services/ledger.service.js';
+import { withTransaction, round2 } from '../db/index.js';
 import { nextNumber } from '../services/numbering.service.js';
 import { sendSuccess } from '../common/response.js';
 
@@ -64,6 +66,9 @@ const updateStatusSchema = z.object({
   note: z.string().optional(),
   visibleToClient: z.boolean().default(true),
   cancelReason: z.string().optional(),
+  amountPaid: z.number().nonnegative().optional(),
+  paymentMethod: z.enum(['CASH', 'CHECK', 'TRANSFER']).optional(),
+  paymentReference: z.string().optional(),
 });
 
 router.patch('/:id/status', async (req: AuthRequest, res: Response, next: NextFunction) => {
@@ -85,6 +90,9 @@ router.patch('/:id/status', async (req: AuthRequest, res: Response, next: NextFu
         note: parse.data.note,
         visibleToClient: parse.data.visibleToClient,
         cancelReason: parse.data.cancelReason,
+        amountPaid: parse.data.amountPaid,
+        paymentMethod: parse.data.paymentMethod,
+        paymentReference: parse.data.paymentReference,
       }
     );
 
@@ -243,13 +251,12 @@ router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => 
       totalTva = round2(totalTva);
       const totalTtc = round2(subtotalHt + totalTva);
 
-      // Check credit limit if paymentMethod is ON_CREDIT
+      // Check effective credit exposure if paymentMethod is ON_CREDIT
       if (d.paymentMethod === 'ON_CREDIT') {
-        const bal = Number(client.current_balance || 0);
-        const limit = Number(client.credit_limit || 0);
-        if (bal + totalTtc > limit) {
+        const exposure = await getClientEffectiveExposure(tx, client.id);
+        if (exposure.effectiveExposure + totalTtc > exposure.creditLimit) {
           throw new orderService.OrderError(
-            `Dépassement de plafond de crédit (${limit} DZD)`,
+            `Dépassement de plafond de crédit (${exposure.creditLimit} DA). Crédit disponible : ${exposure.availableCredit} DA`,
             422,
             'CREDIT_LIMIT_EXCEEDED'
           );
@@ -316,6 +323,82 @@ router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => 
       return res.status(err.statusCode).json({
         success: false,
         error: { code: err.code, message: err.message },
+      });
+    }
+    return next(err);
+  }
+});
+
+// GET /admin/orders/:id/returns (List returns for an order)
+router.get('/:id/returns', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    const returns = await returnService.getOrderReturns(orderId);
+    return sendSuccess(res, returns);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// POST /admin/orders/:id/returns (Process partial/full merchandise return + credit note or refund)
+const createReturnSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        orderItemId: z.number().int().positive(),
+        quantity: z.number().int().positive(),
+        condition: z.enum(['GOOD', 'DEFECTIVE']).default('GOOD'),
+        restock: z.boolean().optional(),
+      })
+    )
+    .min(1, 'Sélectionnez au moins un article à retourner'),
+  settlementMode: z.enum(['CREDIT_NOTE', 'REFUND']).default('CREDIT_NOTE'),
+  refundMethod: z.enum(['CASH', 'CHECK', 'TRANSFER']).optional(),
+  refundReference: z.string().optional(),
+  reason: z.string().min(3, 'Le motif du retour est obligatoire (min. 3 caractères)'),
+});
+
+router.post('/:id/returns', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const orderId = parseInt(req.params.id, 10);
+    const parse = createReturnSchema.safeParse(req.body || {});
+    if (!parse.success) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Paramètres de retour invalides',
+          details: parse.error.issues,
+        },
+      });
+    }
+
+    const orderReturn = await returnService.createOrderReturn({
+      orderId,
+      items: parse.data.items,
+      settlementMode: parse.data.settlementMode,
+      refundMethod: parse.data.refundMethod,
+      refundReference: parse.data.refundReference,
+      reason: parse.data.reason,
+      userId: req.user!.id,
+      ipAddress: req.ip,
+    });
+
+    return sendSuccess(
+      res,
+      orderReturn,
+      `Retour ${orderReturn.return_number} enregistré avec succès`,
+      201
+    );
+  } catch (err: any) {
+    if (err instanceof returnService.ReturnError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: {
+          code: err.code,
+          message: err.message,
+          ...(err.details ? { details: err.details } : {}),
+        },
       });
     }
     return next(err);

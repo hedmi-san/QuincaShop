@@ -130,13 +130,13 @@
             Marquer prête
           </Button>
 
-          <!-- READY -> DELIVERED (Commits stock sale) -->
+          <!-- READY -> DELIVERED (Commits stock sale + optional immediate payment) -->
           <Button
             v-else-if="row.status === 'READY'"
             variant="primary"
             size="dense"
             :loading="processingId === row.id"
-            @click.stop="transitionOrder(row, 'DELIVERED')"
+            @click.stop="openDeliverModal(row)"
           >
             Livrer
           </Button>
@@ -151,6 +151,18 @@
           >
             Clôturer
           </Button>
+
+          <!-- Return / Refund shortcut for DELIVERED / COMPLETED orders -->
+          <Button
+            v-if="['DELIVERED', 'COMPLETED'].includes(row.status)"
+            variant="ghost"
+            size="dense"
+            icon="rotate-ccw"
+            icon-only
+            aria-label="Retour ou remboursement"
+            title="Retour / Remboursement"
+            @click.stop="openReturnModal(row)"
+          />
 
           <!-- View Details Button -->
           <Button
@@ -272,7 +284,10 @@
                     <Money :amount="it.unit_price" />
                   </td>
                   <td class="cell-num font-mono">
-                    {{ it.quantity }} {{ it.unit || 'U' }}
+                    <div>{{ it.quantity }} {{ it.unit || 'U' }}</div>
+                    <div v-if="Number(it.returned_quantity) > 0" class="returned-badge-text">
+                      Retourné : {{ it.returned_quantity }}
+                    </div>
                   </td>
                   <td class="cell-num font-mono">
                     {{ it.tva }}%
@@ -297,6 +312,28 @@
             <div class="totals-line line-net font-bold">
               <span>Total net TTC :</span>
               <Money :amount="activeDetailOrder.total_ttc" class="price-brand" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Existing Returns on this Order -->
+        <div v-if="activeDetailOrder.returns?.length" class="returns-section">
+          <div class="section-title">Retours & remboursements ({{ activeDetailOrder.returns.length }})</div>
+          <div class="returns-list">
+            <div v-for="ret in activeDetailOrder.returns" :key="ret.id" class="return-summary-row">
+              <div class="return-summary-meta">
+                <span class="font-mono font-bold">{{ ret.return_number }}</span>
+                <StatusPill :status="ret.settlement_mode === 'REFUND' ? 'REFUND' : 'CREDIT_NOTE'" size="dense" />
+                <span class="text-muted font-xs">
+                  <DateTime :value="ret.created_at" /> • {{ ret.reason }}
+                </span>
+              </div>
+              <div class="return-summary-amount">
+                <Money :amount="ret.total_ttc" class="font-bold" />
+                <span v-if="ret.refund_number" class="text-muted font-xs font-mono">
+                  {{ ret.refund_number }} ({{ getPaymentLabel(ret.refund_method || '') }})
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -326,6 +363,184 @@
         <Button variant="secondary" size="dense" @click="activeDetailOrder = null">
           Fermer
         </Button>
+        <Button
+          v-if="activeDetailOrder && ['DELIVERED', 'COMPLETED'].includes(activeDetailOrder.status)"
+          variant="primary"
+          size="dense"
+          icon="rotate-ccw"
+          @click="openReturnModal(activeDetailOrder)"
+        >
+          Retour / Remboursement
+        </Button>
+      </template>
+    </Modal>
+
+    <!-- Delivery & Optional Immediate Payment Modal (READY -> DELIVERED) -->
+    <Modal
+      :open="Boolean(orderToDeliver)"
+      :title="`Confirmer la livraison — ${orderToDeliver?.order_number || ''}`"
+      max-width="sm"
+      @close="orderToDeliver = null"
+    >
+      <form v-if="orderToDeliver" id="deliver-order-form" class="modal-form" @submit.prevent="confirmDeliverOrder">
+        <div class="deliver-summary-box">
+          <div class="deliver-summary-row">
+            <span class="text-muted">Client :</span>
+            <strong>{{ orderToDeliver.client_name }}</strong>
+          </div>
+          <div class="deliver-summary-row">
+            <span class="text-muted">Total commande TTC :</span>
+            <Money :amount="orderToDeliver.total_ttc" class="font-bold" />
+          </div>
+          <div class="deliver-summary-row">
+            <span class="text-muted">Mode prévu :</span>
+            <Badge tone="neutral">{{ getPaymentLabel(orderToDeliver.payment_method) }}</Badge>
+          </div>
+        </div>
+
+        <p class="deliver-hint">
+          La livraison déduit le stock et inscrit le total TTC au débit du client. Indiquez le montant éventuellement encaissé lors de la remise (0 DA pour une livraison entièrement à crédit).
+        </p>
+
+        <FormField label="Montant encaissé à la livraison (DA)">
+          <Input
+            v-model.number="deliverForm.amountPaid"
+            type="number"
+            min="0"
+            :max="Number(orderToDeliver.total_ttc)"
+            step="0.01"
+            placeholder="0"
+          />
+        </FormField>
+
+        <div v-if="Number(deliverForm.amountPaid) > 0" class="form-row-2">
+          <FormField label="Mode d'encaissement" required>
+            <Select v-model="deliverForm.paymentMethod" :options="cashMethodOptions" />
+          </FormField>
+          <FormField label="Référence (optionnel)">
+            <Input v-model="deliverForm.paymentReference" placeholder="N° chèque / reçu..." />
+          </FormField>
+        </div>
+
+        <FormField label="Note de livraison (optionnel)">
+          <Input v-model="deliverForm.note" placeholder="Ex : Remis en main propre au chauffeur" />
+        </FormField>
+      </form>
+
+      <template #footer>
+        <Button variant="secondary" @click="orderToDeliver = null">Annuler</Button>
+        <Button
+          type="submit"
+          form="deliver-order-form"
+          variant="primary"
+          icon="check"
+          :loading="processingId === orderToDeliver?.id"
+        >
+          Valider la livraison
+        </Button>
+      </template>
+    </Modal>
+
+    <!-- Merchandise Return & Store Refund Modal -->
+    <Modal
+      :open="Boolean(orderToReturn)"
+      :title="`Retour / Remboursement — ${orderToReturn?.order_number || ''}`"
+      max-width="lg"
+      @close="orderToReturn = null"
+    >
+      <form v-if="orderToReturn" id="order-return-form" class="modal-form" @submit.prevent="submitOrderReturn">
+        <div class="deliver-summary-box">
+          <div class="deliver-summary-row">
+            <span class="text-muted">Client :</span>
+            <strong>{{ orderToReturn.client_name }} ({{ orderToReturn.client_code }})</strong>
+          </div>
+          <div class="deliver-summary-row">
+            <span class="text-muted">Total commande d'origine :</span>
+            <Money :amount="orderToReturn.total_ttc" />
+          </div>
+        </div>
+
+        <div class="return-items-block">
+          <div class="section-title">Articles à retourner</div>
+          <div class="return-items-list">
+            <div v-for="line in returnLines" :key="line.orderItemId" class="return-item-row">
+              <div class="return-item-info">
+                <div class="font-semibold">{{ line.productName }}</div>
+                <div class="text-muted font-xs">
+                  Réf : {{ line.reference }} • Acheté : {{ line.orderedQty }} • Déjà retourné : {{ line.alreadyReturned }} • Max retournable : {{ line.maxReturnable }}
+                </div>
+              </div>
+              <div class="return-item-controls">
+                <div class="qty-input-wrap">
+                  <Input
+                    v-model.number="line.quantity"
+                    type="number"
+                    min="0"
+                    :max="line.maxReturnable"
+                    step="1"
+                    size="dense"
+                    :disabled="line.maxReturnable <= 0"
+                    placeholder="0"
+                  />
+                </div>
+                <div class="cond-select-wrap">
+                  <Select
+                    v-model="line.condition"
+                    size="dense"
+                    :disabled="line.maxReturnable <= 0"
+                    :options="returnConditionOptions"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="return-totals-bar">
+          <span class="text-muted">Montant total retourné (TTC) :</span>
+          <Money :amount="calculatedReturnTtc" class="font-bold price-brand" />
+        </div>
+
+        <div class="form-row-2">
+          <FormField label="Mode de règlement du retour" required>
+            <Select v-model="returnForm.settlementMode" :options="returnSettlementOptions" />
+          </FormField>
+
+          <FormField v-if="returnForm.settlementMode === 'REFUND'" label="Moyen de remboursement" required>
+            <Select v-model="returnForm.refundMethod" :options="cashMethodOptions" />
+          </FormField>
+        </div>
+
+        <FormField v-if="returnForm.settlementMode === 'REFUND'" label="Référence remboursement (optionnel)">
+          <Input v-model="returnForm.refundReference" placeholder="Ex : Reçu caisse / N° chèque" />
+        </FormField>
+
+        <FormField label="Motif du retour" required>
+          <Textarea
+            v-model="returnForm.reason"
+            required
+            placeholder="Ex : Article non conforme, erreur de référence, outil défectueux..."
+          />
+        </FormField>
+
+        <div v-if="returnError" class="form-error-banner">
+          <Icon name="alert-circle" :size="16" />
+          <span>{{ returnError }}</span>
+        </div>
+      </form>
+
+      <template #footer>
+        <Button variant="secondary" @click="orderToReturn = null">Annuler</Button>
+        <Button
+          type="submit"
+          form="order-return-form"
+          variant="primary"
+          icon="rotate-ccw"
+          :loading="submittingReturn"
+          :disabled="calculatedReturnTtc <= 0 || returnForm.reason.trim().length < 3"
+        >
+          Enregistrer le retour
+        </Button>
       </template>
     </Modal>
 
@@ -354,7 +569,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { useOrderStore, Order } from '../../stores/order.store';
 import {
   PageHeader,
@@ -367,7 +582,12 @@ import {
   DateTime,
   Modal,
   ConfirmDialog,
+  FormField,
+  Input,
+  Select,
+  Textarea,
   Toast,
+  Icon,
   type TableColumn,
   type FilterChip,
 } from '../../components/ui';
@@ -383,6 +603,75 @@ const tableError = ref<string | null>(null);
 // Modal states
 const activeDetailOrder = ref<Order | null>(null);
 const orderToCancel = ref<Order | null>(null);
+
+// Delivery confirmation modal state
+const orderToDeliver = ref<Order | null>(null);
+const deliverForm = reactive({
+  amountPaid: 0 as number,
+  paymentMethod: 'CASH' as 'CASH' | 'CHECK' | 'TRANSFER',
+  paymentReference: '',
+  note: '',
+});
+
+// Return & refund modal state
+const orderToReturn = ref<Order | null>(null);
+const submittingReturn = ref(false);
+const returnError = ref('');
+const returnLines = ref<
+  Array<{
+    orderItemId: number;
+    productName: string;
+    reference: string;
+    unitPrice: number;
+    tva: number;
+    orderedQty: number;
+    alreadyReturned: number;
+    maxReturnable: number;
+    quantity: number;
+    condition: 'GOOD' | 'DEFECTIVE';
+  }>
+>([]);
+const returnForm = reactive({
+  settlementMode: 'CREDIT_NOTE' as 'CREDIT_NOTE' | 'REFUND',
+  refundMethod: 'CASH' as 'CASH' | 'CHECK' | 'TRANSFER',
+  refundReference: '',
+  reason: '',
+});
+
+const cashMethodOptions = [
+  { value: 'CASH', label: 'Espèces' },
+  { value: 'CHECK', label: 'Chèque bancaire' },
+  { value: 'TRANSFER', label: 'Virement bancaire' },
+];
+
+const returnConditionOptions = [
+  { value: 'GOOD', label: 'Bon état (remettre en stock)' },
+  { value: 'DEFECTIVE', label: 'Défectueux (hors stock)' },
+];
+
+const returnSettlementOptions = computed(() => {
+  const isWalkin = Boolean(orderToReturn.value?.client_is_default) || orderToReturn.value?.client_code === 'CLT-COMPTOIR';
+  if (isWalkin) {
+    return [{ value: 'REFUND', label: 'Remboursement immédiat (client passager)' }];
+  }
+  return [
+    { value: 'CREDIT_NOTE', label: 'Avoir sur compte client (déduire de la dette)' },
+    { value: 'REFUND', label: 'Remboursement immédiat (espèces / chèque / virement)' },
+  ];
+});
+
+const calculatedReturnTtc = computed(() => {
+  let total = 0;
+  for (const line of returnLines.value) {
+    const qty = Math.min(line.maxReturnable, Math.max(0, Math.floor(Number(line.quantity || 0))));
+    if (qty > 0) {
+      const ht = line.unitPrice * qty;
+      const tva = (ht * line.tva) / 100;
+      total += ht + tva;
+    }
+  }
+  return Math.round(total * 100) / 100;
+});
 
 // Toast notification state
 const toastMessage = ref<string | null>(null);
@@ -506,6 +795,110 @@ async function openDetailsModal(order: Order) {
   }
 }
 
+function openDeliverModal(order: Order) {
+  orderToDeliver.value = order;
+  deliverForm.amountPaid = order.payment_method === 'ON_CREDIT' ? 0 : Number(order.total_ttc || 0);
+  deliverForm.paymentMethod =
+    order.payment_method === 'CHECK' || order.payment_method === 'TRANSFER'
+      ? order.payment_method
+      : 'CASH';
+  deliverForm.paymentReference = '';
+  deliverForm.note = '';
+}
+
+async function confirmDeliverOrder() {
+  if (!orderToDeliver.value) return;
+  const target = orderToDeliver.value;
+  processingId.value = target.id;
+
+  try {
+    await orderStore.updateAdminOrderStatus(target.id, 'DELIVERED', {
+      note: deliverForm.note.trim() || 'Commande livrée / remise au client',
+      visibleToClient: true,
+      amountPaid: Math.max(0, Number(deliverForm.amountPaid || 0)),
+      paymentMethod: deliverForm.paymentMethod,
+      paymentReference: deliverForm.paymentReference.trim() || undefined,
+    });
+    orderToDeliver.value = null;
+    showToast(`Commande ${target.order_number} livrée avec succès.`, 'success');
+    await loadOrders(orderStore.meta.page);
+  } catch (err: any) {
+    showToast(err.message || 'Impossible de livrer la commande.', 'danger');
+  } finally {
+    processingId.value = null;
+  }
+}
+
+async function openReturnModal(order: Order) {
+  returnError.value = '';
+  try {
+    const full = await orderStore.fetchAdminOrderById(order.id);
+    if (!full) return;
+    activeDetailOrder.value = null;
+    orderToReturn.value = full;
+    const isWalkin = Boolean(full.client_is_default) || full.client_code === 'CLT-COMPTOIR';
+    returnForm.settlementMode = isWalkin ? 'REFUND' : 'CREDIT_NOTE';
+    returnForm.refundMethod = 'CASH';
+    returnForm.refundReference = '';
+    returnForm.reason = '';
+    returnLines.value = (full.items || []).map((it) => {
+      const already = Number(it.returned_quantity || 0);
+      const maxRet = Math.max(0, Number(it.quantity) - already);
+      return {
+        orderItemId: it.id,
+        productName: it.product_name,
+        reference: it.reference,
+        unitPrice: Number(it.unit_price),
+        tva: Number(it.tva || 19),
+        orderedQty: Number(it.quantity),
+        alreadyReturned: already,
+        maxReturnable: maxRet,
+        quantity: 0,
+        condition: 'GOOD',
+      };
+    });
+  } catch {
+    showToast('Impossible de charger les lignes de la commande.', 'danger');
+  }
+}
+
+async function submitOrderReturn() {
+  if (!orderToReturn.value) return;
+  const selected = returnLines.value
+    .map((l) => ({
+      orderItemId: l.orderItemId,
+      quantity: Math.min(l.maxReturnable, Math.max(0, Math.floor(Number(l.quantity || 0)))),
+      condition: l.condition,
+      restock: l.condition === 'GOOD',
+    }))
+    .filter((l) => l.quantity > 0);
+
+  if (selected.length === 0) {
+    returnError.value = 'Saisissez une quantité à retourner sur au moins un article.';
+    return;
+  }
+
+  submittingReturn.value = true;
+  returnError.value = '';
+  try {
+    const created = await orderStore.createAdminOrderReturn(orderToReturn.value.id, {
+      items: selected,
+      settlementMode: returnForm.settlementMode,
+      refundMethod: returnForm.settlementMode === 'REFUND' ? returnForm.refundMethod : undefined,
+      refundReference: returnForm.refundReference.trim() || undefined,
+      reason: returnForm.reason.trim(),
+    });
+    const orderNum = orderToReturn.value.order_number;
+    orderToReturn.value = null;
+    showToast(`Retour ${created.return_number} enregistré sur ${orderNum}.`, 'success');
+    await loadOrders(orderStore.meta.page);
+  } catch (err: any) {
+    returnError.value = err.message || 'Impossible d’enregistrer le retour.';
+  } finally {
+    submittingReturn.value = false;
+  }
+}
+
 function openCancelModal(order: Order) {
   orderToCancel.value = order;
 }
@@ -604,6 +997,155 @@ onMounted(() => {
 
 .action-cancel-btn:hover {
   background-color: var(--color-danger-subtle);
+}
+
+.returned-badge-text {
+  font-size: var(--font-size-xs);
+  color: var(--color-warning-text);
+  font-weight: 500;
+}
+
+.returns-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.returns-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.return-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  flex-wrap: wrap;
+}
+
+.return-summary-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.return-summary-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.deliver-summary-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  font-size: var(--font-size-sm);
+}
+
+.deliver-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.deliver-hint {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.return-items-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.return-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.return-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  flex-wrap: wrap;
+}
+
+.return-item-info {
+  flex: 1;
+  min-width: 180px;
+}
+
+.return-item-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.qty-input-wrap {
+  width: 86px;
+}
+
+.cond-select-wrap {
+  min-width: 210px;
+}
+
+.return-totals-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  font-size: var(--font-size-sm);
+}
+
+.form-error-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
+  font-size: var(--font-size-sm);
 }
 
 /* Detail Modal Styles */

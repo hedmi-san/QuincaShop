@@ -1,5 +1,6 @@
 import pg from 'pg';
-import { query, round2 } from '../db/index.js';
+import { query, withTransaction, round2 } from '../db/index.js';
+import { logAudit } from './audit.service.js';
 
 export class LedgerError extends Error {
   statusCode: number;
@@ -87,6 +88,148 @@ export async function recordTransaction(
 }
 
 /**
+ * Checks whether a delivery/POS INVOICE debit has already been posted for a given order.
+ */
+export async function hasOrderInvoiceDebit(tx: pg.PoolClient, orderId: number): Promise<boolean> {
+  const res = await tx.query(
+    `SELECT 1 FROM client_transactions
+     WHERE type = 'INVOICE'
+       AND reference_type = 'ORDER'
+       AND reference_id = $1
+     LIMIT 1`,
+    [orderId]
+  );
+  return res.rows.length > 0;
+}
+
+/**
+ * Computes effective credit exposure for a client inside a transaction:
+ * current_balance + sum(total_ttc of open undelivered ON_CREDIT orders).
+ */
+export async function getClientEffectiveExposure(
+  tx: pg.PoolClient,
+  clientId: number,
+  excludeOrderId?: number
+) {
+  const clRes = await tx.query(
+    'SELECT id, name, current_balance, credit_limit, is_default, code FROM clients WHERE id = $1 FOR UPDATE',
+    [clientId]
+  );
+  if (clRes.rows.length === 0) {
+    throw new LedgerError('Client introuvable', 404, 'ENTITY_NOT_FOUND');
+  }
+  const client = clRes.rows[0];
+
+  const params: any[] = [clientId];
+  let excludeClause = '';
+  if (excludeOrderId) {
+    excludeClause = ' AND id <> $2';
+    params.push(excludeOrderId);
+  }
+
+  const pendRes = await tx.query(
+    `SELECT COALESCE(SUM(total_ttc), 0)::float AS pending_exposure
+     FROM orders
+     WHERE client_id = $1
+       AND payment_method = 'ON_CREDIT'
+       AND status IN ('PENDING', 'CONFIRMED', 'PREPARING', 'READY')${excludeClause}`,
+    params
+  );
+
+  const currentBalance = round2(Number(client.current_balance || 0));
+  const pendingCreditExposure = round2(Number(pendRes.rows[0]?.pending_exposure || 0));
+  const creditLimit = round2(Number(client.credit_limit || 0));
+  const effectiveExposure = round2(currentBalance + pendingCreditExposure);
+  const availableCredit = round2(Math.max(0, creditLimit - effectiveExposure));
+
+  return {
+    client,
+    currentBalance,
+    pendingCreditExposure,
+    effectiveExposure,
+    creditLimit,
+    availableCredit,
+  };
+}
+
+export interface ManualAdjustmentInput {
+  clientId: number;
+  direction: 'DEBIT' | 'CREDIT';
+  amount: number;
+  reason: string;
+  transactionDate?: string;
+  userId: number;
+  ipAddress?: string;
+}
+
+/**
+ * Appends a manual ADJUSTMENT entry (debit or credit) to the immutable client ledger.
+ */
+export async function recordManualAdjustment(input: ManualAdjustmentInput) {
+  const amount = round2(Number(input.amount));
+  if (isNaN(amount) || amount <= 0) {
+    throw new LedgerError('Le montant de l’ajustement doit être supérieur à zéro', 400, 'INVALID_AMOUNT');
+  }
+  if (!input.reason || input.reason.trim().length < 3) {
+    throw new LedgerError('Le motif de l’ajustement est obligatoire (min. 3 caractères)', 400, 'VALIDATION_FAILED');
+  }
+
+  return withTransaction(async (tx) => {
+    const clRes = await tx.query(
+      'SELECT id, name, code, is_default, current_balance FROM clients WHERE id = $1 FOR UPDATE',
+      [input.clientId]
+    );
+    if (clRes.rows.length === 0) {
+      throw new LedgerError('Client introuvable', 404, 'ENTITY_NOT_FOUND');
+    }
+    const client = clRes.rows[0];
+    if (client.is_default || client.code === 'CLT-COMPTOIR') {
+      throw new LedgerError(
+        'Aucun ajustement de solde ne peut être effectué sur le client comptoir anonyme.',
+        422,
+        'ADJUSTMENT_FORBIDDEN_FOR_WALKIN'
+      );
+    }
+
+    const isDebit = input.direction === 'DEBIT';
+    const desc = `Ajustement manuel (${isDebit ? 'Débit' : 'Crédit'}) : ${input.reason.trim()}`;
+
+    const entry = await recordTransaction(tx, {
+      clientId: client.id,
+      type: 'ADJUSTMENT',
+      referenceType: 'ADJUSTMENT',
+      debit: isDebit ? amount : 0,
+      credit: isDebit ? 0 : amount,
+      description: desc,
+      userId: input.userId,
+      transactionDate: input.transactionDate ? new Date(input.transactionDate) : undefined,
+    });
+
+    await logAudit(
+      {
+        userId: input.userId,
+        action: 'LEDGER_ADJUSTMENT_RECORDED',
+        entityType: 'CLIENT',
+        entityId: client.id,
+        oldValues: { current_balance: Number(client.current_balance || 0) },
+        newValues: {
+          transactionId: entry.id,
+          direction: input.direction,
+          amount,
+          reason: input.reason.trim(),
+          running_balance: Number(entry.running_balance),
+        },
+        description: `Ajustement ${input.direction} de ${amount} DA pour ${client.name} (${input.reason.trim()})`,
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return entry;
+  });
+}
+
+/**
  * Retrieves the client's financial statement / sub-ledger (Extrait de Compte) with debit/credit columns and running balances.
  */
 export async function getClientLedger(
@@ -105,7 +248,17 @@ export async function getClientLedger(
 
   // Verify client exists
   const clRes = await query(
-    'SELECT id, code, name, credit_limit, current_balance, status FROM clients WHERE id = $1',
+    `SELECT c.id, c.code, c.name, c.client_type, c.user_id, c.is_default,
+            c.credit_limit, c.current_balance, c.status,
+            COALESCE((
+              SELECT SUM(o.total_ttc)
+              FROM orders o
+              WHERE o.client_id = c.id
+                AND o.payment_method = 'ON_CREDIT'
+                AND o.status IN ('PENDING','CONFIRMED','PREPARING','READY')
+            ), 0)::float AS pending_credit_exposure
+     FROM clients c
+     WHERE c.id = $1`,
     [clientId]
   );
   if (clRes.rows.length === 0) {
@@ -170,15 +323,22 @@ export async function getClientLedger(
 
   const currentBalance = Number(client.current_balance || 0);
   const creditLimit = Number(client.credit_limit || 0);
-  const availableCredit = Math.max(0, creditLimit - currentBalance);
+  const pendingCreditExposure = round2(Number(client.pending_credit_exposure || 0));
+  const effectiveExposure = round2(currentBalance + pendingCreditExposure);
+  const availableCredit = round2(Math.max(0, creditLimit - effectiveExposure));
 
   return {
     client: {
       id: client.id,
       code: client.code,
       name: client.name,
+      clientType: client.client_type || 'B2B',
+      hasOnlineAccount: Boolean(client.user_id),
+      isDefault: Boolean(client.is_default),
       creditLimit,
       currentBalance,
+      pendingCreditExposure,
+      effectiveExposure,
       availableCredit,
       status: client.status,
     },
@@ -187,6 +347,8 @@ export async function getClientLedger(
       totalCredits: round2(totalsRes.rows[0]?.total_credits || 0),
       currentBalance,
       creditLimit,
+      pendingCreditExposure,
+      effectiveExposure,
       availableCredit,
     },
     transactions: transRes.rows.map((r: any) => ({
@@ -216,7 +378,16 @@ export async function getClientLedger(
  */
 export async function getClientBalance(clientId: number) {
   const res = await query(
-    'SELECT id, code, name, credit_limit, current_balance, status FROM clients WHERE id = $1',
+    `SELECT c.id, c.code, c.name, c.client_type, c.credit_limit, c.current_balance, c.status,
+            COALESCE((
+              SELECT SUM(o.total_ttc)
+              FROM orders o
+              WHERE o.client_id = c.id
+                AND o.payment_method = 'ON_CREDIT'
+                AND o.status IN ('PENDING','CONFIRMED','PREPARING','READY')
+            ), 0)::float AS pending_credit_exposure
+     FROM clients c
+     WHERE c.id = $1`,
     [clientId]
   );
   if (res.rows.length === 0) {
@@ -225,14 +396,19 @@ export async function getClientBalance(clientId: number) {
   const client = res.rows[0];
   const currentBalance = Number(client.current_balance || 0);
   const creditLimit = Number(client.credit_limit || 0);
-  const availableCredit = Math.max(0, creditLimit - currentBalance);
+  const pendingCreditExposure = round2(Number(client.pending_credit_exposure || 0));
+  const effectiveExposure = round2(currentBalance + pendingCreditExposure);
+  const availableCredit = round2(Math.max(0, creditLimit - effectiveExposure));
 
   return {
     id: client.id,
     code: client.code,
     name: client.name,
+    clientType: client.client_type || 'B2B',
     creditLimit,
     currentBalance,
+    pendingCreditExposure,
+    effectiveExposure,
     availableCredit,
     status: client.status,
   };

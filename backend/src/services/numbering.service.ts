@@ -1,7 +1,7 @@
 import pg from 'pg';
 import { query } from '../db/index.js';
 
-export type SequenceKey = 'CLT' | 'CMD' | 'FAC' | 'BL' | 'PRO' | 'PAY' | 'AVO';
+export type SequenceKey = 'CLT' | 'CMD' | 'FAC' | 'BL' | 'PRO' | 'PAY' | 'AVO' | 'RET' | 'RMB';
 
 /**
  * Generates the next gap-free sequence number inside an active transaction.

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { authenticate, requireRole, AuthRequest } from '../middleware/auth.middleware.js';
 import { query, withTransaction, round2 } from '../db/index.js';
 import { nextNumber } from '../services/numbering.service.js';
-import { recordTransaction } from '../services/ledger.service.js';
+import { getClientEffectiveExposure, recordTransaction } from '../services/ledger.service.js';
 import * as factureService from '../services/facture.service.js';
 import { sendSuccess } from '../common/response.js';
 
@@ -24,12 +24,20 @@ router.get('/init', async (_req: AuthRequest, res: Response, next: NextFunction)
     );
     const defaultClient = comptoirRes.rows[0] || null;
 
-    // 2. Active approved B2B clients
+    // 2. Active named clients (both B2B & INDIVIDUAL, online & offline)
     const clientsRes = await query(
-      `SELECT id, code, name, phone, email, address, wilaya, rc, nif, credit_limit, current_balance, is_default
-       FROM clients
-       WHERE status = 'ACTIVE' AND is_default = false
-       ORDER BY name ASC`
+      `SELECT c.id, c.code, c.name, c.client_type, c.user_id, c.phone, c.email,
+              c.address, c.wilaya, c.rc, c.nif, c.credit_limit, c.current_balance, c.is_default,
+              COALESCE((
+                SELECT SUM(o.total_ttc)
+                FROM orders o
+                WHERE o.client_id = c.id
+                  AND o.payment_method = 'ON_CREDIT'
+                  AND o.status IN ('PENDING','CONFIRMED','PREPARING','READY')
+              ), 0)::float AS pending_credit_exposure
+       FROM clients c
+       WHERE c.status = 'ACTIVE' AND c.is_default = false
+       ORDER BY c.name ASC`
     );
 
     // 3. Active categories
@@ -50,6 +58,7 @@ router.get('/init', async (_req: AuthRequest, res: Response, next: NextFunction)
 const posSaleSchema = z.object({
   clientId: z.number().int().optional(),
   paymentMethod: z.enum(['CASH', 'CHECK', 'TRANSFER', 'ON_CREDIT']).default('CASH'),
+  amountPaid: z.number().nonnegative().optional(),
   amountTendered: z.number().nonnegative().optional(),
   notes: z.string().optional(),
   issueFacture: z.boolean().default(false),
@@ -106,8 +115,9 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
       }
 
       // Step B: Walk-in cannot buy on credit
-      if (d.paymentMethod === 'ON_CREDIT' && (client.is_default || client.code === 'CLT-COMPTOIR')) {
-        const err: any = new Error('Le client comptoir ne peut pas effectuer d’achats à crédit. Sélectionnez un client B2B agréé.');
+      const isWalkin = Boolean(client.is_default) || client.code === 'CLT-COMPTOIR';
+      if (d.paymentMethod === 'ON_CREDIT' && isWalkin) {
+        const err: any = new Error('Le client comptoir ne peut pas effectuer d’achats à crédit. Sélectionnez ou créez un client nommé.');
         err.statusCode = 422;
         err.code = 'CREDIT_FORBIDDEN_FOR_WALKIN';
         throw err;
@@ -188,19 +198,49 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
       totalTva = round2(totalTva);
       const totalTtc = round2(subtotalHt + totalTva);
 
-      // Step E: Verify credit limit if ON_CREDIT
-      if (d.paymentMethod === 'ON_CREDIT') {
-        const bal = Number(client.current_balance || 0);
-        const limit = Number(client.credit_limit || 0);
-        if (bal + totalTtc > limit) {
+      // Resolve amountPaid (full payment, full credit, or partial acompte)
+      let effectivePaid: number;
+      if (d.amountPaid !== undefined) {
+        effectivePaid = round2(Number(d.amountPaid));
+      } else {
+        effectivePaid = d.paymentMethod === 'ON_CREDIT' ? 0 : totalTtc;
+      }
+
+      if (effectivePaid < 0 || effectivePaid > totalTtc) {
+        const err: any = new Error(
+          `Le montant encaissé (${effectivePaid} DA) doit être compris entre 0 et le total TTC (${totalTtc} DA).`
+        );
+        err.statusCode = 400;
+        err.code = 'INVALID_AMOUNT_PAID';
+        throw err;
+      }
+
+      const unpaidRemainder = round2(totalTtc - effectivePaid);
+
+      if (isWalkin && unpaidRemainder > 0) {
+        const err: any = new Error(
+          'Le client comptoir anonyme doit régler la totalité de la vente. Sélectionnez ou créez un client nommé pour un acompte ou un achat à crédit.'
+        );
+        err.statusCode = 422;
+        err.code = 'CREDIT_FORBIDDEN_FOR_WALKIN';
+        throw err;
+      }
+
+      // Step E: Verify effective credit exposure for any unpaid remainder
+      if (unpaidRemainder > 0) {
+        const exposure = await getClientEffectiveExposure(tx, client.id);
+        if (exposure.effectiveExposure + unpaidRemainder > exposure.creditLimit) {
           const err: any = new Error(
-            `Dépassement du plafond de crédit pour ${client.name}. Encours actuel: ${bal} DA, Plafond: ${limit} DA, Montant commande: ${totalTtc} DA`
+            `Dépassement du plafond de crédit pour ${client.name}. Encours livré : ${exposure.currentBalance} DA, Commandes en cours : ${exposure.pendingCreditExposure} DA, Plafond : ${exposure.creditLimit} DA, Reste à crédit : ${unpaidRemainder} DA`
           );
           err.statusCode = 422;
           err.code = 'CREDIT_LIMIT_EXCEEDED';
           throw err;
         }
       }
+
+      const orderPaymentMethod: 'CASH' | 'CHECK' | 'TRANSFER' | 'ON_CREDIT' =
+        effectivePaid === 0 ? 'ON_CREDIT' : d.paymentMethod === 'ON_CREDIT' ? 'CASH' : d.paymentMethod;
 
       // Step F: Generate Order Number
       const orderNumber = await nextNumber(tx, 'CMD');
@@ -216,7 +256,7 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
         [
           orderNumber,
           client.id,
-          d.paymentMethod,
+          orderPaymentMethod,
           subtotalHt,
           totalTva,
           totalTtc,
@@ -271,11 +311,41 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
         [newOrder.id, req.user!.id]
       );
 
-      // Step J: Payment Handling
+      // Step J: Unified Delivery-Based Ledger & Payment Handling
       let paymentRecord = null;
       let changeAmount = 0;
 
-      if (['CASH', 'CHECK', 'TRANSFER'].includes(d.paymentMethod)) {
+      // Always debit named clients once for the delivered order total
+      if (!isWalkin) {
+        const debitDesc =
+          effectivePaid === 0
+            ? `Vente au comptoir à crédit ${orderNumber}`
+            : unpaidRemainder > 0
+              ? `Vente au comptoir (acompte) ${orderNumber}`
+              : `Vente au comptoir ${orderNumber}`;
+
+        await recordTransaction(tx, {
+          clientId: client.id,
+          type: 'INVOICE',
+          referenceType: 'ORDER',
+          referenceId: newOrder.id,
+          debit: totalTtc,
+          credit: 0,
+          description: debitDesc,
+          userId: req.user!.id,
+        });
+      }
+
+      // If any amount was collected on the spot (full or partial acompte), record payment & credit ledger
+      if (effectivePaid > 0) {
+        const collectedMethod: 'CASH' | 'CHECK' | 'TRANSFER' =
+          d.paymentMethod === 'CHECK' || d.paymentMethod === 'TRANSFER' ? d.paymentMethod : 'CASH';
+        const methodLabels: Record<'CASH' | 'CHECK' | 'TRANSFER', string> = {
+          CASH: 'Espèces',
+          CHECK: 'Chèque',
+          TRANSFER: 'Virement',
+        };
+
         const paymentNumber = await nextNumber(tx, 'PAY');
         const payRes = await tx.query(
           `INSERT INTO client_payments (
@@ -285,61 +355,44 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
           [
             paymentNumber,
             client.id,
-            totalTtc,
-            d.paymentMethod,
-            `Encaissement Vente Comptoir ${orderNumber}`,
+            effectivePaid,
+            collectedMethod,
+            unpaidRemainder > 0
+              ? `Acompte Vente Comptoir ${orderNumber}`
+              : `Encaissement Vente Comptoir ${orderNumber}`,
             req.user!.id,
           ]
         );
         paymentRecord = payRes.rows[0];
 
-        // Link payment to this order
         await tx.query(
           `INSERT INTO payment_allocations (payment_id, order_id, amount) VALUES ($1, $2, $3)`,
-          [paymentRecord.id, newOrder.id, totalTtc]
+          [paymentRecord.id, newOrder.id, effectivePaid]
         );
 
-        // If registered client (has account history), balance debit then credit for full transparency
-        if (!client.is_default && client.code !== 'CLT-COMPTOIR') {
-          await recordTransaction(tx, {
-            clientId: client.id,
-            type: 'INVOICE',
-            referenceType: 'ORDER',
-            referenceId: newOrder.id,
-            debit: totalTtc,
-            credit: 0,
-            description: `Vente au comptoir ${orderNumber}`,
-            userId: req.user!.id,
-          });
-
+        if (!isWalkin) {
           await recordTransaction(tx, {
             clientId: client.id,
             type: 'PAYMENT',
             referenceType: 'PAYMENT',
             referenceId: paymentRecord.id,
             debit: 0,
-            credit: totalTtc,
-            description: `Règlement comptoir (${d.paymentMethod}) ${orderNumber}`,
+            credit: effectivePaid,
+            description:
+              unpaidRemainder > 0
+                ? `Acompte comptoir ${paymentNumber} (${methodLabels[collectedMethod]}) ${orderNumber}`
+                : `Règlement comptoir ${paymentNumber} (${methodLabels[collectedMethod]}) ${orderNumber}`,
             userId: req.user!.id,
           });
         }
 
-        if (d.amountTendered && d.amountTendered > totalTtc) {
-          changeAmount = round2(d.amountTendered - totalTtc);
+        if (collectedMethod === 'CASH' && d.amountTendered && d.amountTendered > effectivePaid) {
+          changeAmount = round2(d.amountTendered - effectivePaid);
         }
-      } else if (d.paymentMethod === 'ON_CREDIT') {
-        // Debit client ledger
-        await recordTransaction(tx, {
-          clientId: client.id,
-          type: 'INVOICE',
-          referenceType: 'ORDER',
-          referenceId: newOrder.id,
-          debit: totalTtc,
-          credit: 0,
-          description: `Vente au comptoir à crédit ${orderNumber}`,
-          userId: req.user!.id,
-        });
       }
+
+      const balRes = await tx.query('SELECT current_balance FROM clients WHERE id = $1', [client.id]);
+      const updatedBalance = round2(Number(balRes.rows[0]?.current_balance || 0));
 
       return {
         order: newOrder,
@@ -347,13 +400,17 @@ router.post('/sale', async (req: AuthRequest, res: Response, next: NextFunction)
           id: client.id,
           code: client.code,
           name: client.name,
+          clientType: client.client_type || 'B2B',
           phone: client.phone,
+          currentBalance: updatedBalance,
         },
         items: orderLines,
         payment: {
-          method: d.paymentMethod,
+          method: orderPaymentMethod,
           totalTtc,
-          amountTendered: d.amountTendered || totalTtc,
+          amountPaid: effectivePaid,
+          remainingCreditDue: unpaidRemainder,
+          amountTendered: d.amountTendered || effectivePaid,
           changeAmount,
           paymentRecord,
         },

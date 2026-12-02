@@ -85,6 +85,8 @@ export interface LedgerSummary {
   totalCredits: number;
   currentBalance: number;
   creditLimit: number;
+  pendingCreditExposure?: number;
+  effectiveExposure?: number;
   availableCredit: number;
 }
 
@@ -92,10 +94,26 @@ export interface ClientBalance {
   id: number;
   code: string;
   name: string;
+  clientType?: 'B2B' | 'INDIVIDUAL';
+  hasOnlineAccount?: boolean;
+  isDefault?: boolean;
   creditLimit: number;
   currentBalance: number;
+  pendingCreditExposure?: number;
+  effectiveExposure?: number;
   availableCredit: number;
   status: string;
+}
+
+export interface UnpaidOrderOption {
+  id: number;
+  orderNumber: string;
+  createdAt: string;
+  status: string;
+  paymentMethod: string;
+  totalTtc: number;
+  allocatedAmount: number;
+  remainingAmount: number;
 }
 
 export interface PaginationMeta {
@@ -288,6 +306,16 @@ export const useFinanceStore = defineStore('finance', {
       }
     },
 
+    // Admin - Fetch client unpaid orders for explicit payment allocation
+    async fetchClientUnpaidOrders(clientId: number): Promise<UnpaidOrderOption[]> {
+      try {
+        const res = await api.get(`/admin/clients/${clientId}/unpaid-orders`);
+        return res.data.data || [];
+      } catch {
+        return [];
+      }
+    },
+
     // Admin - Record Versement / Payment
     async recordClientPayment(clientId: number, payload: {
       amount: number;
@@ -295,15 +323,62 @@ export const useFinanceStore = defineStore('finance', {
       reference?: string;
       paymentDate?: string;
       allocatedOrderIds?: number[];
+      allocations?: Array<{ orderId: number; amount: number }>;
     }) {
       this.loading = true;
       this.error = null;
       try {
         const res = await api.post(`/admin/clients/${clientId}/payments`, payload);
         const payment = res.data.data;
-        // Refresh ledger
         await this.fetchClientLedger(clientId);
         return payment;
+      } catch (err: any) {
+        const msg = err.response?.data?.error?.message || err.message;
+        this.error = msg;
+        throw new Error(msg);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // Admin - Record Standalone Client Refund (Remboursement d'avoir)
+    async recordClientRefund(clientId: number, payload: {
+      amount: number;
+      method: 'CASH' | 'CHECK' | 'TRANSFER';
+      reference?: string;
+      reason: string;
+      refundDate?: string;
+    }) {
+      this.loading = true;
+      this.error = null;
+      try {
+        const res = await api.post(`/admin/clients/${clientId}/refunds`, payload);
+        const refund = res.data.data;
+        await this.fetchClientLedger(clientId);
+        return refund;
+      } catch (err: any) {
+        const msg = err.response?.data?.error?.message || err.message;
+        this.error = msg;
+        throw new Error(msg);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // Admin - Record Manual Ledger Adjustment
+    async recordClientAdjustment(clientId: number, payload: {
+      direction: 'DEBIT' | 'CREDIT';
+      amount: number;
+      reason: string;
+      transactionDate?: string;
+    }) {
+      this.loading = true;
+      this.error = null;
+      try {
+        const res = await api.post(`/admin/clients/${clientId}/adjustments`, payload);
+        const entry = res.data.data;
+        await this.fetchClientLedger(clientId);
+        return entry;
       } catch (err: any) {
         const msg = err.response?.data?.error?.message || err.message;
         this.error = msg;

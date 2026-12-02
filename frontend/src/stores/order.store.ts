@@ -9,9 +9,25 @@ export interface OrderItem {
   reference: string;
   unit: string;
   quantity: number;
+  returned_quantity?: number;
   unit_price: number;
   tva: number;
   thumb_url?: string | null;
+}
+
+export interface OrderReturnSummary {
+  id: number;
+  return_number: string;
+  settlement_mode: 'CREDIT_NOTE' | 'REFUND';
+  total_ht: number;
+  total_tva: number;
+  total_ttc: number;
+  reason: string;
+  created_by_name?: string | null;
+  created_at: string;
+  refund_number?: string | null;
+  refund_method?: string | null;
+  refund_amount?: number | null;
 }
 
 export interface OrderStatusHistoryItem {
@@ -58,10 +74,14 @@ export interface Order {
   client_address?: string;
   client_rc?: string;
   client_nif?: string;
+  client_type?: 'B2B' | 'INDIVIDUAL';
+  client_is_default?: boolean;
   client_credit_limit?: number;
   client_current_balance?: number;
+  paid_amount?: number;
   items_count?: number;
   items?: OrderItem[];
+  returns?: OrderReturnSummary[];
   history?: OrderStatusHistoryItem[];
 }
 
@@ -196,7 +216,14 @@ export const useOrderStore = defineStore('order', {
     async updateAdminOrderStatus(
       id: number,
       status: string,
-      options?: { note?: string; visibleToClient?: boolean; cancelReason?: string }
+      options?: {
+        note?: string;
+        visibleToClient?: boolean;
+        cancelReason?: string;
+        amountPaid?: number;
+        paymentMethod?: 'CASH' | 'CHECK' | 'TRANSFER';
+        paymentReference?: string;
+      }
     ) {
       this.loading = true;
       this.error = null;
@@ -210,6 +237,40 @@ export const useOrderStore = defineStore('order', {
           await this.fetchAdminOrderById(id);
         }
         return updated;
+      } catch (err: any) {
+        const msg = err.response?.data?.error?.message || err.message;
+        this.error = msg;
+        throw new Error(msg);
+      } finally {
+        this.loading = false;
+      }
+    },
+
+    // Admin Create Merchandise Return / Refund on Delivered Order
+    async createAdminOrderReturn(
+      orderId: number,
+      payload: {
+        items: Array<{
+          orderItemId: number;
+          quantity: number;
+          condition: 'GOOD' | 'DEFECTIVE';
+          restock: boolean;
+        }>;
+        settlementMode: 'CREDIT_NOTE' | 'REFUND';
+        refundMethod?: 'CASH' | 'CHECK' | 'TRANSFER';
+        refundReference?: string;
+        reason: string;
+      }
+    ) {
+      this.loading = true;
+      this.error = null;
+      try {
+        const res = await api.post(`/admin/orders/${orderId}/returns`, payload);
+        const created = res.data.data;
+        if (this.currentOrder && this.currentOrder.id === orderId) {
+          await this.fetchAdminOrderById(orderId);
+        }
+        return created;
       } catch (err: any) {
         const msg = err.response?.data?.error?.message || err.message;
         this.error = msg;

@@ -372,3 +372,131 @@ export async function resetPassword(token: string, newPassword: string) {
     return { reset: true };
   });
 }
+
+export async function inspectActivationToken(token: string) {
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+  const res = await query(
+    `SELECT et.id, et.expires_at, u.email, u.full_name,
+            c.id AS client_id, c.code AS client_code, c.name AS client_name
+     FROM email_tokens et
+     JOIN users u ON u.id = et.user_id
+     LEFT JOIN clients c ON c.user_id = u.id
+     WHERE et.token_hash = $1
+       AND et.purpose = 'ACTIVATE_ACCOUNT'
+       AND et.used_at IS NULL
+       AND et.expires_at > NOW()`,
+    [tokenHash]
+  );
+
+  if (res.rows.length === 0) {
+    throw new AuthError(
+      'Ce lien d’activation est invalide ou a expiré. Demandez un nouveau lien au magasin.',
+      400,
+      'INVALID_TOKEN'
+    );
+  }
+
+  const row = res.rows[0];
+  return {
+    email: row.email,
+    fullName: row.full_name,
+    clientId: row.client_id,
+    clientCode: row.client_code,
+    clientName: row.client_name,
+    expiresAt: row.expires_at,
+  };
+}
+
+export async function activateAccount(token: string, newPassword: string) {
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+  return withTransaction(async (tx) => {
+    const res = await tx.query(
+      `SELECT et.id AS token_id, et.user_id,
+              u.email, u.full_name, u.phone, u.active,
+              r.name AS role_name,
+              c.id AS client_id, c.code AS client_code, c.name AS client_name,
+              c.status AS client_status, c.status_reason, c.credit_limit, c.current_balance
+       FROM email_tokens et
+       JOIN users u ON u.id = et.user_id
+       JOIN roles r ON r.id = u.role_id
+       LEFT JOIN clients c ON c.user_id = u.id
+       WHERE et.token_hash = $1
+         AND et.purpose = 'ACTIVATE_ACCOUNT'
+         AND et.used_at IS NULL
+         AND et.expires_at > NOW()
+       FOR UPDATE OF et, u`,
+      [tokenHash]
+    );
+
+    if (res.rows.length === 0) {
+      throw new AuthError(
+        'Ce lien d’activation est invalide ou a expiré. Demandez un nouveau lien au magasin.',
+        400,
+        'INVALID_TOKEN'
+      );
+    }
+
+    const row = res.rows[0];
+    if (!row.active) {
+      throw new AuthError('Ce compte utilisateur est désactivé.', 403, 'ACCOUNT_DISABLED');
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+
+    await tx.query(
+      `UPDATE users
+       SET password_hash = $1,
+           email_verified = true,
+           must_change_password = false,
+           failed_logins = 0,
+           locked_until = NULL,
+           last_login_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $2`,
+      [passwordHash, row.user_id]
+    );
+
+    await tx.query(
+      `UPDATE email_tokens
+       SET used_at = NOW()
+       WHERE user_id = $1 AND purpose = 'ACTIVATE_ACCOUNT' AND used_at IS NULL`,
+      [row.user_id]
+    );
+
+    const userContext: UserContext = {
+      id: row.user_id,
+      email: row.email,
+      fullName: row.full_name,
+      role: row.role_name as RoleName,
+      clientId: row.client_id || null,
+      clientStatus: row.client_status || null,
+    };
+
+    const jwtToken = generateToken(userContext);
+
+    return {
+      token: jwtToken,
+      user: {
+        id: row.user_id,
+        email: row.email,
+        fullName: row.full_name,
+        role: row.role_name,
+        emailVerified: true,
+        mustChangePassword: false,
+      },
+      client: row.client_id
+        ? {
+            id: row.client_id,
+            code: row.client_code,
+            name: row.client_name,
+            status: row.client_status,
+            statusReason: row.status_reason,
+            creditLimit: Number(row.credit_limit || 0),
+            currentBalance: Number(row.current_balance || 0),
+          }
+        : null,
+    };
+  });
+}

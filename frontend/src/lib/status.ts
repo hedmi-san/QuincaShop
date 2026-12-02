@@ -34,7 +34,12 @@ export const statusMap: Record<string, StatusMeta> = {
   INVOICE: { label: 'Facture', tone: 'info' },
   PAYMENT: { label: 'Règlement', tone: 'success' },
   CREDIT_NOTE: { label: 'Avoir', tone: 'warning' },
+  REFUND: { label: 'Remboursement', tone: 'danger' },
   ADJUSTMENT: { label: 'Ajustement', tone: 'neutral' },
+
+  // Return Conditions
+  GOOD: { label: 'Bon état', tone: 'success' },
+  DEFECTIVE: { label: 'Défectueux', tone: 'danger' },
 
   // Stock / Catalog Availability
   IN_STOCK: { label: 'En stock', tone: 'success' },

@@ -1,6 +1,11 @@
 import pg from 'pg';
 import { query, withTransaction, round2 } from '../db/index.js';
 import { nextNumber } from './numbering.service.js';
+import {
+  getClientEffectiveExposure,
+  hasOrderInvoiceDebit,
+  recordTransaction,
+} from './ledger.service.js';
 import { createNotification } from './notification.service.js';
 import { logAudit } from './audit.service.js';
 
@@ -151,20 +156,21 @@ export async function placeOrder(
     totalTva = round2(totalTva);
     const totalTtc = round2(subtotalHt + totalTva);
 
-    // 5. Check credit limit if paying ON_CREDIT
+    // 5. Check effective credit exposure (delivered balance + open undelivered credit orders) if paying ON_CREDIT
     if (paymentMethod === 'ON_CREDIT') {
-      const currentBalance = Number(client.current_balance || 0);
-      const creditLimit = Number(client.credit_limit || 0);
-      if (currentBalance + totalTtc > creditLimit) {
+      const exposure = await getClientEffectiveExposure(tx, clientId);
+      if (exposure.effectiveExposure + totalTtc > exposure.creditLimit) {
         throw new OrderError(
-          `Plafond de crédit dépassé. Total commande : ${totalTtc.toLocaleString('fr-FR')} DZD, Crédit disponible : ${Math.max(0, creditLimit - currentBalance).toLocaleString('fr-FR')} DZD`,
+          `Plafond de crédit dépassé. Total commande : ${totalTtc.toLocaleString('fr-FR')} DA, Encours livré : ${exposure.currentBalance.toLocaleString('fr-FR')} DA, Commandes en cours : ${exposure.pendingCreditExposure.toLocaleString('fr-FR')} DA, Crédit disponible : ${exposure.availableCredit.toLocaleString('fr-FR')} DA`,
           422,
           'CREDIT_LIMIT_EXCEEDED',
           {
-            currentBalance,
-            creditLimit,
+            currentBalance: exposure.currentBalance,
+            pendingCreditExposure: exposure.pendingCreditExposure,
+            effectiveExposure: exposure.effectiveExposure,
+            creditLimit: exposure.creditLimit,
             orderTotal: totalTtc,
-            availableCredit: Math.max(0, creditLimit - currentBalance),
+            availableCredit: exposure.availableCredit,
           }
         );
       }
@@ -276,15 +282,19 @@ export async function updateOrderStatus(
     note?: string;
     visibleToClient?: boolean;
     cancelReason?: string;
+    amountPaid?: number;
+    paymentMethod?: 'CASH' | 'CHECK' | 'TRANSFER';
+    paymentReference?: string;
   }
 ) {
   return withTransaction(async (tx) => {
     // 1. Lock order row
     const orderRes = await tx.query(
-      `SELECT o.*, c.name AS client_name, c.user_id AS client_user_id, c.email AS client_email
+      `SELECT o.*, c.name AS client_name, c.code AS client_code, c.is_default AS client_is_default,
+              c.user_id AS client_user_id, c.email AS client_email
        FROM orders o
        JOIN clients c ON c.id = o.client_id
-       WHERE o.id = $1 FOR UPDATE`,
+       WHERE o.id = $1 FOR UPDATE OF o`,
       [orderId]
     );
 
@@ -414,6 +424,81 @@ export async function updateOrderStatus(
            VALUES ($1, 'SALE', $2, $3, 'Sortie stock pour commande livrée', $4)`,
           [item.product_id, -item.quantity, order.order_number, userId]
         );
+      }
+
+      // Single-source-of-truth delivery debt rule:
+      // Post INVOICE debit on handoff for named clients (idempotent guard via hasOrderInvoiceDebit)
+      const isWalkin = Boolean(order.client_is_default) || order.client_code === 'CLT-COMPTOIR';
+      const orderTotalTtc = round2(Number(order.total_ttc || 0));
+      const paidAmt = round2(Math.max(0, Number(options?.amountPaid || 0)));
+
+      if (!isWalkin) {
+        const alreadyDebited = await hasOrderInvoiceDebit(tx, order.id);
+        if (!alreadyDebited && orderTotalTtc > 0) {
+          await recordTransaction(tx, {
+            clientId: order.client_id,
+            type: 'INVOICE',
+            referenceType: 'ORDER',
+            referenceId: order.id,
+            debit: orderTotalTtc,
+            credit: 0,
+            description: `Livraison commande ${order.order_number}`,
+            userId,
+          });
+        }
+      }
+
+      // Optional immediate full or partial payment collected at pickup/delivery
+      if (paidAmt > 0) {
+        const payMethod: 'CASH' | 'CHECK' | 'TRANSFER' =
+          options?.paymentMethod ||
+          (order.payment_method === 'CHECK' || order.payment_method === 'TRANSFER'
+            ? order.payment_method
+            : 'CASH');
+
+        const paymentNumber = await nextNumber(tx, 'PAY');
+        const payRes = await tx.query(
+          `INSERT INTO client_payments (
+            payment_number, client_id, amount, method, reference, payment_date, created_by
+          ) VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, $6)
+          RETURNING *`,
+          [
+            paymentNumber,
+            order.client_id,
+            paidAmt,
+            payMethod,
+            options?.paymentReference?.trim() || `Règlement à la livraison ${order.order_number}`,
+            userId,
+          ]
+        );
+        const paymentRow = payRes.rows[0];
+
+        const allocAmt = round2(Math.min(paidAmt, orderTotalTtc));
+        if (allocAmt > 0) {
+          await tx.query(
+            `INSERT INTO payment_allocations (payment_id, order_id, amount)
+             VALUES ($1, $2, $3)`,
+            [paymentRow.id, order.id, allocAmt]
+          );
+        }
+
+        if (!isWalkin) {
+          const methodLabels: Record<string, string> = {
+            CASH: 'Espèces',
+            CHECK: 'Chèque',
+            TRANSFER: 'Virement',
+          };
+          await recordTransaction(tx, {
+            clientId: order.client_id,
+            type: 'PAYMENT',
+            referenceType: 'PAYMENT',
+            referenceId: paymentRow.id,
+            debit: 0,
+            credit: paidAmt,
+            description: `Règlement livraison ${paymentNumber} (${methodLabels[payMethod] || payMethod}) - ${order.order_number}`,
+            userId,
+          });
+        }
       }
     }
 
@@ -582,8 +667,11 @@ export async function getOrderById(orderId: number, clientId?: number, isStaff =
       c.wilaya AS client_wilaya,
       c.rc AS client_rc,
       c.nif AS client_nif,
+      c.client_type AS client_type,
+      c.is_default AS client_is_default,
       c.current_balance AS client_current_balance,
-      c.credit_limit AS client_credit_limit
+      c.credit_limit AS client_credit_limit,
+      COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.order_id = o.id), 0)::float AS paid_amount
      FROM orders o
      JOIN clients c ON c.id = o.client_id
      WHERE ${condition}`,
@@ -596,10 +684,15 @@ export async function getOrderById(orderId: number, clientId?: number, isStaff =
 
   const order = orderRes.rows[0];
 
-  // Load items
+  // Load items with already-returned quantity per item
   const itemsRes = await query(
     `SELECT
       oi.*,
+      COALESCE((
+        SELECT SUM(ori.quantity)::int
+        FROM order_return_items ori
+        WHERE ori.order_item_id = oi.id
+      ), 0) AS returned_quantity,
       (
         SELECT pi.thumb_url
         FROM product_images pi
@@ -610,6 +703,18 @@ export async function getOrderById(orderId: number, clientId?: number, isStaff =
      FROM order_items oi
      WHERE oi.order_id = $1
      ORDER BY oi.id ASC`,
+    [orderId]
+  );
+
+  // Load existing returns for this order
+  const returnsRes = await query(
+    `SELECT r.*, u.full_name AS created_by_name,
+            rf.refund_number, rf.method AS refund_method, rf.amount AS refund_amount
+     FROM order_returns r
+     LEFT JOIN users u ON u.id = r.created_by
+     LEFT JOIN client_refunds rf ON rf.return_id = r.id
+     WHERE r.order_id = $1
+     ORDER BY r.created_at DESC`,
     [orderId]
   );
 
@@ -627,6 +732,7 @@ export async function getOrderById(orderId: number, clientId?: number, isStaff =
   return {
     ...order,
     items: itemsRes.rows,
+    returns: returnsRes.rows,
     history: historyRes.rows,
   };
 }

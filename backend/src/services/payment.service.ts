@@ -18,6 +18,11 @@ export class PaymentError extends Error {
 
 export type PaymentMethod = 'CASH' | 'CHECK' | 'TRANSFER';
 
+export interface PaymentAllocationInput {
+  orderId: number;
+  amount: number;
+}
+
 export interface RecordPaymentInput {
   clientId: number;
   amount: number;
@@ -25,6 +30,7 @@ export interface RecordPaymentInput {
   reference?: string;
   paymentDate?: string;
   allocatedOrderIds?: number[];
+  allocations?: PaymentAllocationInput[];
   userId: number;
 }
 
@@ -66,9 +72,49 @@ export async function recordPayment(input: RecordPaymentInput) {
     );
     const payment = payRes.rows[0];
 
-    // 4. Handle allocations if specified
-    if (input.allocatedOrderIds && input.allocatedOrderIds.length > 0) {
-      // Divide or allocate against selected orders
+    // 4. Handle allocations if specified (explicit per-order amounts take precedence over legacy allocatedOrderIds)
+    if (input.allocations && input.allocations.length > 0) {
+      let allocSum = 0;
+      for (const alloc of input.allocations) {
+        const allocAmt = round2(Number(alloc.amount));
+        if (isNaN(allocAmt) || allocAmt <= 0) {
+          throw new PaymentError(
+            'Chaque montant d’affectation doit être supérieur à zéro',
+            400,
+            'INVALID_ALLOCATION_AMOUNT'
+          );
+        }
+        allocSum = round2(allocSum + allocAmt);
+      }
+      if (allocSum > amount) {
+        throw new PaymentError(
+          `La somme des affectations (${allocSum} DA) dépasse le montant du versement (${amount} DA)`,
+          400,
+          'ALLOCATION_EXCEEDS_PAYMENT'
+        );
+      }
+
+      const orderIds = input.allocations.map((a) => a.orderId);
+      const validOrdersRes = await tx.query(
+        'SELECT id FROM orders WHERE client_id = $1 AND id = ANY($2)',
+        [client.id, orderIds]
+      );
+      const validSet = new Set(validOrdersRes.rows.map((r) => Number(r.id)));
+      for (const alloc of input.allocations) {
+        if (!validSet.has(alloc.orderId)) {
+          throw new PaymentError(
+            `La commande #${alloc.orderId} n’appartient pas à ce client`,
+            422,
+            'INVALID_ALLOCATION_ORDER'
+          );
+        }
+        await tx.query(
+          `INSERT INTO payment_allocations (payment_id, order_id, amount)
+           VALUES ($1, $2, $3)`,
+          [payment.id, alloc.orderId, round2(Number(alloc.amount))]
+        );
+      }
+    } else if (input.allocatedOrderIds && input.allocatedOrderIds.length > 0) {
       const perOrderAmount = round2(amount / input.allocatedOrderIds.length);
       for (const orderId of input.allocatedOrderIds) {
         await tx.query(
@@ -182,5 +228,47 @@ export async function getClientPayments(
       totalPages,
     },
   };
+}
+
+/**
+ * Returns a client's delivered/completed orders along with total allocated payments and remaining unpaid balance,
+ * useful for explicit payment allocation UI.
+ */
+export async function getClientUnpaidOrders(clientId: number) {
+  const res = await query(
+    `SELECT
+       o.id,
+       o.order_number,
+       o.created_at,
+       o.status,
+       o.payment_method,
+       o.total_ttc,
+       COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.order_id = o.id), 0)::float AS allocated_amount,
+       COALESCE((SELECT SUM(r.total_ttc) FROM order_returns r WHERE r.order_id = o.id AND r.settlement_mode = 'CREDIT_NOTE'), 0)::float AS credited_returns
+     FROM orders o
+     WHERE o.client_id = $1
+       AND o.status IN ('DELIVERED', 'COMPLETED')
+     ORDER BY o.created_at ASC`,
+    [clientId]
+  );
+
+  return res.rows
+    .map((row) => {
+      const totalTtc = round2(Number(row.total_ttc || 0));
+      const allocated = round2(Number(row.allocated_amount || 0));
+      const credited = round2(Number(row.credited_returns || 0));
+      const remaining = round2(Math.max(0, totalTtc - allocated - credited));
+      return {
+        id: row.id,
+        orderNumber: row.order_number,
+        createdAt: row.created_at,
+        status: row.status,
+        paymentMethod: row.payment_method,
+        totalTtc,
+        allocatedAmount: allocated,
+        remainingAmount: remaining,
+      };
+    })
+    .filter((o) => o.remainingAmount > 0);
 }
 

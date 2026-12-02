@@ -5,6 +5,7 @@ import {
   verifyEmailSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  activateAccountSchema,
 } from '../utils/validation.js';
 import * as authService from '../services/auth.service.js';
 import { uploadClientDocs, saveClientDocumentFile } from '../services/client.service.js';
@@ -227,6 +228,64 @@ router.post('/reset-password', async (req: Request, res: Response, next: NextFun
 
     const result = await authService.resetPassword(parseRes.data.token, parseRes.data.newPassword);
     return sendSuccess(res, result, 'Password has been reset successfully');
+  } catch (err: any) {
+    if (err instanceof authService.AuthError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: {
+          code: err.code,
+          message: err.message,
+        },
+      });
+    }
+    return next(err);
+  }
+});
+
+// GET /auth/activate-account?token=... (Validate activation link & preview client identity)
+router.get('/activate-account', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const token = String(req.query.token || '').trim();
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_FAILED', message: 'Jeton d’activation manquant' },
+      });
+    }
+
+    const info = await authService.inspectActivationToken(token);
+    return sendSuccess(res, info);
+  } catch (err: any) {
+    if (err instanceof authService.AuthError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: {
+          code: err.code,
+          message: err.message,
+        },
+      });
+    }
+    return next(err);
+  }
+});
+
+// POST /auth/activate-account (Set password for staff-activated offline client)
+router.post('/activate-account', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const parseRes = activateAccountSchema.safeParse(req.body);
+    if (!parseRes.success) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'Jeton d’activation et mot de passe sécurisé requis (8 caractères min., 1 majuscule, 1 chiffre)',
+          details: parseRes.error.issues,
+        },
+      });
+    }
+
+    const result = await authService.activateAccount(parseRes.data.token, parseRes.data.password);
+    return sendSuccess(res, result, 'Votre compte en ligne est désormais activé');
   } catch (err: any) {
     if (err instanceof authService.AuthError) {
       return res.status(err.statusCode).json({

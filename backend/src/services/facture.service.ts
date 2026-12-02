@@ -1,6 +1,5 @@
 import { query, withTransaction, round2 } from '../db/index.js';
 import { nextNumber, SequenceKey } from './numbering.service.js';
-import { recordTransaction } from './ledger.service.js';
 import { amountToFrenchWords } from '../utils/numberToWords.js';
 import { createNotification } from './notification.service.js';
 import { logAudit } from './audit.service.js';
@@ -194,22 +193,8 @@ export async function createFactureFromOrder(
       );
     }
 
-    // 9. If official FACTURE on credit, record in Client Sub-Ledger (Debit entry)
-    if (docType === 'FACTURE') {
-      const isCredit = paymentMode === 'ON_CREDIT' || paymentMode === 'A_CREDIT';
-      if (isCredit) {
-        await recordTransaction(tx, {
-          clientId: order.client_id,
-          type: 'INVOICE',
-          referenceType: 'FACTURE',
-          referenceId: facture.id,
-          debit: totalTtc,
-          credit: 0,
-          description: `Facture ${factureNumber} (Commande ${order.order_number})`,
-          userId,
-        });
-      }
-    }
+    // 9. Delivery / POS handoff is the single source of truth for posting client debt.
+    // Issuing a fiscal FACTURE never re-debits the order's TTC on client_transactions.
 
     // 10. Notifications & Audit
     if (order.client_user_id) {
@@ -301,22 +286,8 @@ export async function voidFacture(
     );
     const updatedFacture = updRes.rows[0];
 
-    // 3. If it was an official FACTURE on credit that had debited the ledger, post compensating CREDIT_NOTE
-    if (facture.doc_type === 'FACTURE') {
-      const isCredit = facture.payment_mode === 'ON_CREDIT' || facture.payment_mode === 'A_CREDIT';
-      if (isCredit) {
-        await recordTransaction(tx, {
-          clientId: facture.client_id,
-          type: 'CREDIT_NOTE',
-          referenceType: 'FACTURE',
-          referenceId: facture.id,
-          debit: 0,
-          credit: Number(facture.total_ttc),
-          description: `Avoir / Annulation Facture ${facture.facture_number} (${voidReason.trim()})`,
-          userId,
-        });
-      }
-    }
+    // 3. Fiscal voiding does NOT erase delivered merchandise debt from the client ledger.
+    // Merchandise returns and debt reductions are handled explicitly via order_returns / CREDIT_NOTE or ADJUSTMENT.
 
     // 4. Notifications & Audit
     if (facture.client_user_id) {

@@ -1,25 +1,39 @@
 <template>
-  <div class="pending-clients-view">
+  <div class="clients-directory-view">
     <PageHeader
-      title="Clients & agréments B2B"
-      subtitle="Vérification des dossiers d'inscription (RC/NIF), attribution des codes clients et plafonds de crédit."
+      title="Clients & comptes"
+      subtitle="Répertoire unifié des clients en ligne et au comptoir (entreprises B2B et particuliers), soldes et agréments."
     >
       <template #actions>
         <Button variant="secondary" size="dense" icon="refresh-cw" @click="fetchClients">
           Actualiser
         </Button>
+        <Button variant="primary" size="dense" icon="plus" @click="showCreateModal = true">
+          Nouveau client
+        </Button>
       </template>
     </PageHeader>
 
-    <FilterBar
-      :search="searchQuery"
-      search-placeholder="Rechercher société, code, téléphone, wilaya..."
-      :filters="statusChips"
-      :show-reset="Boolean(searchQuery || statusFilter !== 'ALL')"
-      @update:search="onSearchUpdate"
-      @select-chip="setStatusFilter"
-      @reset="resetFilters"
-    />
+    <div class="directory-filters">
+      <FilterBar
+        :search="searchQuery"
+        search-placeholder="Rechercher nom, société, code, téléphone, wilaya..."
+        :filters="filterChips"
+        :show-reset="Boolean(searchQuery || activeSegment !== 'ALL' || clientTypeFilter !== 'ALL')"
+        @update:search="onSearchUpdate"
+        @select-chip="setSegment"
+        @reset="resetFilters"
+      />
+      <div class="type-filter-wrap">
+        <Select
+          v-model="clientTypeFilter"
+          size="dense"
+          variant="filled"
+          :options="clientTypeOptions"
+          @change="fetchClients"
+        />
+      </div>
+    </div>
 
     <!-- Inline feedback notice -->
     <div v-if="feedbackMsg" class="feedback-banner" :class="`tone-${feedbackType}`">
@@ -43,18 +57,34 @@
       :loading="loading"
       row-clickable
       empty-title="Aucun client trouvé"
-      empty-message="Aucun dossier client ne correspond au statut ou à la recherche sélectionnée."
+      empty-message="Aucun client ne correspond aux filtres sélectionnés. Vous pouvez créer un client comptoir ou réinitialiser les filtres."
+      empty-action-label="Nouveau client"
       @row-click="openReviewDrawer"
+      @empty-action="showCreateModal = true"
     >
-      <template #cell-created_at="{ row }">
-        <DateTime :value="row.created_at" />
-      </template>
-
       <template #cell-name="{ row }">
         <div class="company-cell">
-          <span class="company-name"><bdi dir="auto">{{ row.name }}</bdi></span>
-          <span v-if="row.code" class="code-tag font-mono">{{ row.code }}</span>
-          <span v-else class="text-muted-xs">Code non attribué</span>
+          <div class="company-title-row">
+            <span class="company-name"><bdi dir="auto">{{ row.name }}</bdi></span>
+            <Badge v-if="row.is_default" tone="neutral">Comptoir anonyme</Badge>
+            <Badge v-else-if="row.client_type === 'INDIVIDUAL'" tone="neutral">Particulier</Badge>
+            <Badge v-else tone="brand">B2B</Badge>
+          </div>
+          <div class="company-meta-row">
+            <span v-if="row.code" class="code-tag font-mono">{{ row.code }}</span>
+            <span v-else class="text-muted-xs">Code non attribué</span>
+            <span class="meta-dot">•</span>
+            <span v-if="row.is_default" class="text-muted-xs">Passager</span>
+            <span v-else-if="row.user_id && row.user_must_change_password && !row.last_login_at" class="channel-tag is-pending">
+              Activation en attente
+            </span>
+            <span v-else-if="row.user_id" class="channel-tag is-online">
+              Portail actif
+            </span>
+            <span v-else class="channel-tag is-offline">
+              Comptoir uniquement
+            </span>
+          </div>
         </div>
       </template>
 
@@ -72,45 +102,30 @@
         <span>{{ row.wilaya || 'Non renseigné' }}</span>
       </template>
 
-      <template #cell-identifiers="{ row }">
-        <div class="id-stack font-mono">
-          <span>RC : {{ row.rc || '—' }}</span>
-          <span>NIF : {{ row.nif || '—' }}</span>
-        </div>
-      </template>
-
-      <template #cell-documents="{ row }">
-        <div v-if="row.documents && row.documents.length > 0" class="doc-links" @click.stop>
-          <a
-            v-for="doc in row.documents"
-            :key="doc.id"
-            :href="doc.file_url"
-            target="_blank"
-            rel="noopener"
-            class="doc-link-chip"
-            title="Ouvrir le document"
-          >
-            <Icon name="paperclip" :size="12" />
-            <span>{{ doc.doc_type }}</span>
-          </a>
-        </div>
-        <span v-else class="text-muted-xs">Aucune pièce</span>
-      </template>
-
-      <template #cell-status="{ row }">
-        <div class="status-cell">
-          <StatusPill :status="row.status" />
-          <span v-if="row.status === 'ACTIVE'" class="credit-sub">
-            Plafond : <Money :amount="row.credit_limit" />
+      <template #cell-balance="{ row }">
+        <div class="balance-cell">
+          <template v-if="Number(row.current_balance) < 0">
+            <span class="avoir-label">Avoir : <Money :amount="Math.abs(Number(row.current_balance))" /></span>
+          </template>
+          <template v-else>
+            <span :class="{ 'debt-strong': Number(row.current_balance) > 0 }">
+              <Money :amount="row.current_balance || 0" />
+            </span>
+          </template>
+          <span class="credit-sub">
+            Plafond : <Money :amount="row.credit_limit || 0" />
           </span>
         </div>
       </template>
 
+      <template #cell-status="{ row }">
+        <StatusPill :status="row.status" />
+      </template>
+
       <template #cell-actions="{ row }">
         <div class="row-actions" @click.stop>
-          <template v-if="authStore.isAdmin">
+          <template v-if="authStore.isAdmin && (row.status === 'PENDING' || row.status === 'REJECTED')">
             <Button
-              v-if="row.status === 'PENDING' || row.status === 'REJECTED'"
               variant="primary"
               size="dense"
               icon="check"
@@ -118,36 +133,60 @@
             >
               Valider
             </Button>
-            <Button
-              v-if="row.status === 'PENDING'"
-              variant="ghost"
-              size="dense"
-              icon="x"
-              icon-only
-              aria-label="Rejeter le dossier"
-              title="Rejeter le dossier"
-              @click="openReasonModal(row, 'REJECT')"
-            />
-            <Button
-              v-if="row.status === 'ACTIVE' && !row.is_default"
-              variant="ghost"
-              size="dense"
-              icon="pause-circle"
-              icon-only
-              aria-label="Suspendre le compte"
-              title="Suspendre le compte"
-              @click="openReasonModal(row, 'SUSPEND')"
-            />
-            <Button
-              v-if="row.status === 'SUSPENDED'"
-              variant="secondary"
-              size="dense"
-              icon="play-circle"
-              @click="handleReactivate(row)"
-            >
-              Réactiver
-            </Button>
           </template>
+
+          <Button
+            v-else-if="row.status === 'ACTIVE' && !row.is_default"
+            variant="secondary"
+            size="dense"
+            icon="banknote"
+            @click="openQuickPaymentModal(row)"
+          >
+            Versement
+          </Button>
+
+          <Button
+            v-if="authStore.isAdmin && row.status === 'PENDING'"
+            variant="ghost"
+            size="dense"
+            icon="x"
+            icon-only
+            aria-label="Rejeter le dossier"
+            title="Rejeter le dossier"
+            @click="openReasonModal(row, 'REJECT')"
+          />
+
+          <Button
+            v-if="authStore.isAdmin && row.status === 'ACTIVE' && !row.is_default"
+            variant="ghost"
+            size="dense"
+            icon="pause-circle"
+            icon-only
+            aria-label="Suspendre le compte"
+            title="Suspendre le compte"
+            @click="openReasonModal(row, 'SUSPEND')"
+          />
+
+          <Button
+            v-if="authStore.isAdmin && row.status === 'SUSPENDED'"
+            variant="secondary"
+            size="dense"
+            icon="play-circle"
+            @click="handleReactivate(row)"
+          >
+            Réactiver
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="dense"
+            icon="book-open"
+            icon-only
+            aria-label="Grand livre client"
+            title="Grand livre client"
+            @click="router.push(`/admin/clients/${row.id}/ledger`)"
+          />
+
           <Button
             variant="secondary"
             size="dense"
@@ -161,7 +200,73 @@
       </template>
     </DataTable>
 
-    <!-- Review Client Modal -->
+    <!-- Create Offline Client Modal (shared primitive) -->
+    <ClientFormModal
+      :open="showCreateModal"
+      mode="create"
+      @close="showCreateModal = false"
+      @saved="onClientCreated"
+    />
+
+    <!-- Quick Versement Modal -->
+    <Modal
+      :open="Boolean(paymentClient)"
+      :title="`Encaisser un versement — ${paymentClient?.name || ''}`"
+      max-width="sm"
+      @close="paymentClient = null"
+    >
+      <form v-if="paymentClient" id="quick-payment-form" class="modal-form" @submit.prevent="submitQuickPayment">
+        <div class="quick-bal-summary">
+          <span class="text-muted-xs">Solde actuel :</span>
+          <strong v-if="Number(paymentClient.current_balance) < 0" class="avoir-label">
+            Avoir <Money :amount="Math.abs(Number(paymentClient.current_balance))" />
+          </strong>
+          <strong v-else>
+            <Money :amount="paymentClient.current_balance || 0" />
+          </strong>
+        </div>
+
+        <FormField label="Montant encaissé (DA)" required>
+          <Input
+            v-model="quickPaymentForm.amount"
+            type="number"
+            min="1"
+            step="0.01"
+            required
+            placeholder="Ex : 25000"
+          />
+        </FormField>
+
+        <FormField label="Mode de règlement" required>
+          <Select v-model="quickPaymentForm.method" :options="paymentMethodOptions" />
+        </FormField>
+
+        <FormField label="Référence / N° chèque ou bordereau">
+          <Input v-model="quickPaymentForm.reference" placeholder="Optionnel" />
+        </FormField>
+
+        <div v-if="quickPaymentError" class="form-error-banner">
+          <Icon name="alert-circle" :size="16" />
+          <span>{{ quickPaymentError }}</span>
+        </div>
+      </form>
+
+      <template #footer>
+        <Button variant="secondary" @click="paymentClient = null">Annuler</Button>
+        <Button
+          type="submit"
+          form="quick-payment-form"
+          variant="primary"
+          icon="check"
+          :loading="submitting"
+          :disabled="!Number(quickPaymentForm.amount)"
+        >
+          Enregistrer le versement
+        </Button>
+      </template>
+    </Modal>
+
+    <!-- Review Client Modal (with Duplicate Offline Matching & Link Flow for PENDING signups) -->
     <Modal
       :open="Boolean(reviewClient)"
       :title="reviewClient?.name || 'Dossier client'"
@@ -172,6 +277,9 @@
         <div class="review-status-bar">
           <StatusPill :status="reviewClient.status" />
           <Badge v-if="reviewClient.code" tone="neutral">{{ reviewClient.code }}</Badge>
+          <Badge tone="neutral">
+            {{ reviewClient.client_type === 'INDIVIDUAL' ? 'Particulier' : 'Entreprise B2B' }}
+          </Badge>
           <Button
             variant="ghost"
             size="dense"
@@ -181,6 +289,72 @@
             Ouvrir la fiche complète
           </Button>
         </div>
+
+        <!-- Duplicate Detection & Link Existing Offline Client (PENDING online registrations) -->
+        <Card
+          v-if="authStore.isAdmin && reviewClient.status === 'PENDING' && reviewClient.user_id"
+          title="Lier à une fiche client existante (éviter les doublons)"
+        >
+          <div class="link-existing-box">
+            <p class="modal-lead">
+              Si ce client achetait déjà au magasin avant de s’inscrire en ligne, reliez son compte à sa fiche comptoir existante pour conserver son solde et son historique.
+            </p>
+
+            <div v-if="loadingMatches" class="text-muted-xs">Recherche de fiches comptoir similaires...</div>
+
+            <div v-else-if="potentialMatches.length > 0" class="matches-list">
+              <div v-for="cand in potentialMatches" :key="cand.id" class="match-row">
+                <div class="match-info">
+                  <div class="match-title">
+                    <strong><bdi dir="auto">{{ cand.name }}</bdi></strong>
+                    <Badge tone="neutral">{{ cand.code }}</Badge>
+                    <Badge v-for="reason in cand.matchReasons" :key="reason" tone="accent">
+                      {{ reason }}
+                    </Badge>
+                  </div>
+                  <div class="text-muted-xs">
+                    Tél : {{ cand.phone || 'Non renseigné' }} • Solde :
+                    <Money :amount="cand.current_balance || 0" />
+                    • Plafond :
+                    <Money :amount="cand.credit_limit || 0" />
+                  </div>
+                </div>
+                <Button
+                  variant="primary"
+                  size="dense"
+                  icon="link"
+                  :loading="linkingTargetId === cand.id"
+                  @click="handleLinkToExisting(reviewClient, cand.id)"
+                >
+                  Lier à cette fiche
+                </Button>
+              </div>
+            </div>
+
+            <div v-else class="text-muted-xs">
+              Aucune correspondance automatique détectée par téléphone, email, NIF, RC ou nom.
+            </div>
+
+            <!-- Manual fallback picker for any offline client -->
+            <div v-if="offlineClientOptions.length > 1" class="manual-link-row">
+              <Select
+                v-model="manualLinkTargetId"
+                size="dense"
+                :options="offlineClientOptions"
+              />
+              <Button
+                variant="secondary"
+                size="dense"
+                icon="link"
+                :disabled="!manualLinkTargetId"
+                :loading="Boolean(linkingTargetId && linkingTargetId === Number(manualLinkTargetId))"
+                @click="handleLinkToExisting(reviewClient, Number(manualLinkTargetId))"
+              >
+                Lier manuellement
+              </Button>
+            </div>
+          </div>
+        </Card>
 
         <Card title="Identité commerciale & fiscale">
           <KeyValueList :items="reviewKvItems" :columns="2" />
@@ -205,7 +379,7 @@
             v-else
             icon="file-x"
             title="Aucun document téléversé"
-            message="Ce client n'a pas encore fourni de copie numérique de son registre de commerce ou NIF."
+            message="Aucun justificatif (RC, NIF ou pièce d'identité) n'est joint à cette fiche."
           />
         </Card>
       </div>
@@ -226,7 +400,7 @@
           icon="check"
           @click="openApproveModal(reviewClient)"
         >
-          Valider et attribuer un code
+          Valider comme nouveau client
         </Button>
       </template>
     </Modal>
@@ -304,6 +478,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/auth.store';
+import ClientFormModal from '../../components/admin/ClientFormModal.vue';
 import {
   PageHeader,
   FilterBar,
@@ -321,6 +496,7 @@ import {
   ConfirmDialog,
   FormField,
   Input,
+  Select,
   Icon,
   type TableColumn,
   type FilterChip,
@@ -331,20 +507,40 @@ const authStore = useAuthStore();
 
 const clients = ref<any[]>([]);
 const loading = ref(false);
-const statusFilter = ref('PENDING');
+const activeSegment = ref('ALL');
+const clientTypeFilter = ref('ALL');
 const searchQuery = ref('');
 const counts = reactive({
+  all_count: 0,
   pending_count: 0,
   active_count: 0,
   rejected_count: 0,
   suspended_count: 0,
+  debtors_count: 0,
+  online_count: 0,
+  offline_count: 0,
 });
 
+const showCreateModal = ref(false);
 const reviewClient = ref<any | null>(null);
+const loadingMatches = ref(false);
+const potentialMatches = ref<any[]>([]);
+const allOfflineClients = ref<any[]>([]);
+const manualLinkTargetId = ref<string | number>('');
+const linkingTargetId = ref<number | null>(null);
+
 const approvingClient = ref<any | null>(null);
 const approveForm = reactive({
   code: '',
   creditLimit: 200000 as number | string,
+});
+
+const paymentClient = ref<any | null>(null);
+const quickPaymentError = ref('');
+const quickPaymentForm = reactive({
+  amount: '' as string | number,
+  method: 'CASH' as 'CASH' | 'CHECK' | 'TRANSFER',
+  reference: '',
 });
 
 const reasonModal = reactive({
@@ -358,22 +554,43 @@ const feedbackType = ref<'success' | 'error'>('success');
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const columns: TableColumn[] = [
-  { key: 'created_at', label: 'Date', role: 'id' },
-  { key: 'name', label: 'Société / Code', role: 'text' },
-  { key: 'contact', label: 'Responsable & contact', role: 'text' },
+  { key: 'name', label: 'Client & canal', role: 'text' },
+  { key: 'contact', label: 'Contact', role: 'text' },
   { key: 'wilaya', label: 'Wilaya', role: 'text' },
-  { key: 'identifiers', label: 'Identifiants (RC / NIF)', role: 'id' },
-  { key: 'documents', label: 'Pièces jointes', role: 'text' },
+  { key: 'balance', label: 'Solde & plafond', role: 'numeric' },
   { key: 'status', label: 'Statut', role: 'status' },
   { key: 'actions', label: 'Actions', role: 'actions' },
 ];
 
-const statusChips = computed<FilterChip[]>(() => [
-  { id: 'PENDING', label: 'En attente', count: counts.pending_count, active: statusFilter.value === 'PENDING' },
-  { id: 'ACTIVE', label: 'Actifs', count: counts.active_count, active: statusFilter.value === 'ACTIVE' },
-  { id: 'REJECTED', label: 'Rejetés', count: counts.rejected_count, active: statusFilter.value === 'REJECTED' },
-  { id: 'SUSPENDED', label: 'Suspendus', count: counts.suspended_count, active: statusFilter.value === 'SUSPENDED' },
-  { id: 'ALL', label: 'Tous', active: statusFilter.value === 'ALL' },
+const clientTypeOptions = [
+  { value: 'ALL', label: 'Tous types' },
+  { value: 'B2B', label: 'Entreprises (B2B)' },
+  { value: 'INDIVIDUAL', label: 'Particuliers / Artisans' },
+];
+
+const paymentMethodOptions = [
+  { value: 'CASH', label: 'Espèces' },
+  { value: 'CHECK', label: 'Chèque bancaire' },
+  { value: 'TRANSFER', label: 'Virement bancaire' },
+];
+
+const filterChips = computed<FilterChip[]>(() => [
+  { id: 'ALL', label: 'Tous', count: counts.all_count, active: activeSegment.value === 'ALL' },
+  { id: 'ACTIVE', label: 'Actifs', count: counts.active_count, active: activeSegment.value === 'ACTIVE' },
+  { id: 'PENDING', label: 'En attente', count: counts.pending_count, active: activeSegment.value === 'PENDING' },
+  { id: 'DEBTORS', label: 'Débiteurs', count: counts.debtors_count, active: activeSegment.value === 'DEBTORS' },
+  { id: 'OFFLINE', label: 'Comptoir', count: counts.offline_count, active: activeSegment.value === 'OFFLINE' },
+  { id: 'ONLINE', label: 'En ligne', count: counts.online_count, active: activeSegment.value === 'ONLINE' },
+  { id: 'SUSPENDED', label: 'Suspendus', count: counts.suspended_count, active: activeSegment.value === 'SUSPENDED' },
+  { id: 'REJECTED', label: 'Rejetés', count: counts.rejected_count, active: activeSegment.value === 'REJECTED' },
+]);
+
+const offlineClientOptions = computed(() => [
+  { value: '', label: '— Choisir une autre fiche comptoir —' },
+  ...allOfflineClients.value.map((c) => ({
+    value: c.id,
+    label: `[${c.code || '#' + c.id}] ${c.name} (${c.phone || 'Sans tél.'})`,
+  })),
 ]);
 
 const reviewKvItems = computed(() => {
@@ -400,12 +617,21 @@ onMounted(() => {
 async function fetchClients() {
   loading.value = true;
   try {
-    const res = await api.get('/admin/clients', {
-      params: {
-        status: statusFilter.value,
-        search: searchQuery.value.trim() || undefined,
-      },
-    });
+    const params: Record<string, any> = {
+      search: searchQuery.value.trim() || undefined,
+      clientType: clientTypeFilter.value !== 'ALL' ? clientTypeFilter.value : undefined,
+      pageSize: 100,
+    };
+
+    if (['PENDING', 'ACTIVE', 'REJECTED', 'SUSPENDED'].includes(activeSegment.value)) {
+      params.status = activeSegment.value;
+    } else if (activeSegment.value === 'DEBTORS') {
+      params.debtorsOnly = 'true';
+    } else if (activeSegment.value === 'ONLINE' || activeSegment.value === 'OFFLINE') {
+      params.channel = activeSegment.value;
+    }
+
+    const res = await api.get('/admin/clients', { params });
     clients.value = res.data.data || [];
     if (res.data.meta?.counts) {
       Object.assign(counts, res.data.meta.counts);
@@ -417,8 +643,8 @@ async function fetchClients() {
   }
 }
 
-function setStatusFilter(status: string) {
-  statusFilter.value = status;
+function setSegment(segment: string) {
+  activeSegment.value = segment;
   fetchClients();
 }
 
@@ -432,12 +658,90 @@ function onSearchUpdate(val: string) {
 
 function resetFilters() {
   searchQuery.value = '';
-  statusFilter.value = 'ALL';
+  activeSegment.value = 'ALL';
+  clientTypeFilter.value = 'ALL';
   fetchClients();
 }
 
-function openReviewDrawer(client: any) {
+async function onClientCreated(created: any) {
+  showCreateModal.value = false;
+  feedbackType.value = 'success';
+  feedbackMsg.value = `Client « ${created.name} » (${created.code}) créé avec succès.`;
+  await fetchClients();
+}
+
+async function openReviewDrawer(client: any) {
   reviewClient.value = client;
+  potentialMatches.value = [];
+  manualLinkTargetId.value = '';
+
+  if (authStore.isAdmin && client.status === 'PENDING' && client.user_id) {
+    loadingMatches.value = true;
+    try {
+      const [matchRes, offlineRes] = await Promise.all([
+        api.get(`/admin/clients/${client.id}/matches`),
+        api.get('/admin/clients', { params: { channel: 'OFFLINE', pageSize: 100 } }),
+      ]);
+      potentialMatches.value = matchRes.data.data || [];
+      allOfflineClients.value = (offlineRes.data.data || []).filter((c: any) => !c.is_default);
+    } catch {
+      potentialMatches.value = [];
+    } finally {
+      loadingMatches.value = false;
+    }
+  }
+}
+
+async function handleLinkToExisting(pendingClient: any, targetClientId: number) {
+  if (!targetClientId) return;
+  linkingTargetId.value = targetClientId;
+  try {
+    const res = await api.post(`/admin/clients/${pendingClient.id}/link-existing`, {
+      targetClientId,
+      mergeMissingFields: true,
+    });
+    const linked = res.data.data;
+    feedbackType.value = 'success';
+    feedbackMsg.value = `Inscription « ${pendingClient.name} » reliée à la fiche existante « ${linked.name} » (${linked.code}).`;
+    reviewClient.value = null;
+    await fetchClients();
+  } catch (err: any) {
+    feedbackType.value = 'error';
+    feedbackMsg.value = err.response?.data?.error?.message || 'Impossible de lier les deux fiches.';
+  } finally {
+    linkingTargetId.value = null;
+  }
+}
+
+function openQuickPaymentModal(client: any) {
+  paymentClient.value = client;
+  quickPaymentError.value = '';
+  quickPaymentForm.amount = Number(client.current_balance) > 0 ? Number(client.current_balance) : '';
+  quickPaymentForm.method = 'CASH';
+  quickPaymentForm.reference = '';
+}
+
+async function submitQuickPayment() {
+  if (!paymentClient.value) return;
+  const amount = Number(quickPaymentForm.amount);
+  if (!amount || amount <= 0) return;
+  submitting.value = true;
+  quickPaymentError.value = '';
+  try {
+    const res = await api.post(`/admin/clients/${paymentClient.value.id}/payments`, {
+      amount,
+      method: quickPaymentForm.method,
+      reference: quickPaymentForm.reference.trim() || undefined,
+    });
+    feedbackType.value = 'success';
+    feedbackMsg.value = `Versement ${res.data.data.payment_number} enregistré pour « ${paymentClient.value.name} ».`;
+    paymentClient.value = null;
+    await fetchClients();
+  } catch (err: any) {
+    quickPaymentError.value = err.response?.data?.error?.message || 'Impossible d’enregistrer le versement.';
+  } finally {
+    submitting.value = false;
+  }
 }
 
 async function openApproveModal(client: any) {
@@ -527,9 +831,26 @@ function goToDetail(id: number) {
 </script>
 
 <style scoped>
-.pending-clients-view {
+.clients-directory-view {
   display: flex;
   flex-direction: column;
+}
+
+.directory-filters {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.directory-filters > :first-child {
+  flex: 1;
+  min-width: 260px;
+}
+
+.type-filter-wrap {
+  min-width: 190px;
 }
 
 .feedback-banner {
@@ -564,11 +885,18 @@ function goToDetail(id: number) {
 
 .company-cell,
 .contact-cell,
-.id-stack,
-.status-cell {
+.balance-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.company-title-row,
+.company-meta-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-wrap: wrap;
 }
 
 .company-name {
@@ -576,16 +904,30 @@ function goToDetail(id: number) {
   color: var(--color-ink);
 }
 
-.code-tag {
+.code-tag,
+.text-muted-xs,
+.contact-sub,
+.credit-sub,
+.meta-dot {
   font-size: var(--font-size-xs);
   color: var(--color-text-muted);
 }
 
-.text-muted-xs,
-.contact-sub,
-.credit-sub {
+.channel-tag {
   font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.channel-tag.is-online {
+  color: var(--color-success-text);
+}
+
+.channel-tag.is-pending {
+  color: var(--color-warning-text);
+}
+
+.channel-tag.is-offline {
+  color: var(--color-text-secondary);
 }
 
 .contact-name {
@@ -593,34 +935,14 @@ function goToDetail(id: number) {
   color: var(--color-ink);
 }
 
-.id-stack {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
+.debt-strong {
+  font-weight: 600;
+  color: var(--color-ink);
 }
 
-.doc-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.doc-link-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-info-tint);
-  border: 1px solid var(--color-info-border);
-  color: var(--color-info-text);
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  text-decoration: none;
-  transition: opacity var(--transition-fast);
-}
-
-.doc-link-chip:hover {
-  opacity: 0.85;
+.avoir-label {
+  font-weight: 600;
+  color: var(--color-success-text);
 }
 
 .row-actions {
@@ -630,7 +952,8 @@ function goToDetail(id: number) {
   gap: var(--space-1);
 }
 
-.review-content {
+.review-content,
+.link-existing-box {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
@@ -641,6 +964,49 @@ function goToDetail(id: number) {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+.matches-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.match-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-warning-tint);
+  border: 1px solid var(--color-warning-border);
+  flex-wrap: wrap;
+}
+
+.match-info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.match-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.manual-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.manual-link-row > :first-child {
+  flex: 1;
+  min-width: 220px;
 }
 
 .docs-list {
@@ -696,5 +1062,27 @@ function goToDetail(id: number) {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
   margin: 0;
+}
+
+.quick-bal-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-subtle);
+  border: 1px solid var(--color-line);
+}
+
+.form-error-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background-color: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger-text);
+  font-size: var(--font-size-sm);
 }
 </style>

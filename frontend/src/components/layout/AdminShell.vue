@@ -141,7 +141,7 @@
             @click="isDrawerOpen = false"
           >
             <Icon name="users" :size="16" class="nav-icon" />
-            <span>Clients & agréments</span>
+            <span>Clients & comptes</span>
           </router-link>
         </div>
 
@@ -377,7 +377,7 @@ const currentBreadcrumb = computed(() => {
   if (p.startsWith('/admin/orders')) return { section: 'Ventes', page: 'Commandes B2B' };
   if (p.startsWith('/admin/factures')) return { section: 'Finances', page: 'Factures & avoirs' };
   if (p.includes('/ledger')) return { section: 'Clients', page: 'Grand livre client' };
-  if (p.startsWith('/admin/clients/pending')) return { section: 'Ventes', page: 'Clients & agréments' };
+  if (p.startsWith('/admin/clients/pending') || p === '/admin/clients') return { section: 'Ventes', page: 'Clients & comptes' };
   if (p.startsWith('/admin/clients/')) return { section: 'Clients', page: 'Fiche client' };
   if (p.startsWith('/admin/products')) return { section: 'Stocks', page: 'Catalogue produits' };
   if (p.startsWith('/admin/stock')) return { section: 'Stocks', page: 'Inventaire & stock' };

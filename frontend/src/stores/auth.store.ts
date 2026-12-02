@@ -184,6 +184,19 @@ export const useAuthStore = defineStore('auth', {
       }
     },
 
+    setSession(data: { token: string; user: User; client: ClientProfile | null }) {
+      this.token = data.token;
+      this.user = data.user;
+      this.client = data.client;
+      localStorage.setItem('token', data.token);
+      localStorage.setItem('user', JSON.stringify(data.user));
+      if (data.client) {
+        localStorage.setItem('client', JSON.stringify(data.client));
+      } else {
+        localStorage.removeItem('client');
+      }
+    },
+
     logout() {
       this.token = null;
       this.user = null;

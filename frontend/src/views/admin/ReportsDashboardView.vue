@@ -120,9 +120,13 @@
           :meta="`${reportStore.dashboardKpis.monthToDate.ordersCount} commande(s) ce mois`"
         />
         <StatCard
-          label="Encaissements du mois"
-          :amount="reportStore.dashboardKpis.monthToDate.paymentsReceived"
-          meta="Règlements clients encaissés"
+          label="Encaissements nets du mois"
+          :amount="reportStore.dashboardKpis.monthToDate.netCashCollected ?? reportStore.dashboardKpis.monthToDate.paymentsReceived"
+          :meta="
+            Number(reportStore.dashboardKpis.monthToDate.refundsIssued) > 0
+              ? `Versements ${formatMoney(reportStore.dashboardKpis.monthToDate.paymentsReceived)} − Remboursements ${formatMoney(reportStore.dashboardKpis.monthToDate.refundsIssued || 0)}`
+              : 'Règlements clients encaissés'
+          "
         />
         <StatCard
           label="Total créances clients"
@@ -247,9 +251,13 @@
           :meta="`${reportStore.incomeStatement.revenue.ordersCount} commandes livrées`"
         />
         <StatCard
-          label="Coût d'achat (COGS)"
+          label="Coût d'achat net (COGS)"
           :amount="reportStore.incomeStatement.cogs.total"
-          meta="Coût des marchandises vendues"
+          :meta="
+            Number(reportStore.incomeStatement.cogs.returnedStockCogs) > 0
+              ? `Dont ${formatMoney(reportStore.incomeStatement.cogs.returnedStockCogs || 0)} déduits (retours remis en stock)`
+              : 'Coût des marchandises vendues'
+          "
         />
         <StatCard
           label="Marge brute commerciale"
@@ -506,6 +514,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useReportStore } from '../../stores/report.store';
+import { formatMoney } from '../../lib/format';
 import {
   PageHeader,
   StatCard,
@@ -638,10 +647,12 @@ const pnlRows = computed(() => {
   if (s.revenue.creditNotes > 0) {
     rows.push({
       id: 'rev-cn',
-      label: 'Moins : avoirs & annulations de factures',
+      label: 'Moins : retours marchandise & avoirs',
       amount: -s.revenue.creditNotes,
       ratio: '—',
-      note: 'Notes de crédit accordées aux clients',
+      note: s.revenue.returnsCount
+        ? `${s.revenue.returnsCount} retour(s) client et notes de crédit`
+        : 'Notes de crédit accordées aux clients',
       isIndent: true,
     });
   }
@@ -657,10 +668,13 @@ const pnlRows = computed(() => {
     },
     {
       id: 'cogs',
-      label: 'Coût d’achat des marchandises vendues (COGS)',
+      label: 'Coût d’achat net des marchandises vendues (COGS)',
       amount: -s.cogs.total,
       ratio: pct(s.cogs.total),
-      note: 'Coût d’achat fournisseur des articles vendus',
+      note:
+        Number(s.cogs.returnedStockCogs) > 0
+          ? `Coût brut diminué de ${formatMoney(s.cogs.returnedStockCogs || 0)} (retours remis en stock)`
+          : 'Coût d’achat fournisseur des articles vendus',
       isIndent: true,
     },
     {

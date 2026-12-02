@@ -45,3 +45,8 @@ export const changePasswordSchema = z.object({
   newPassword: passwordRule,
 });
 
+export const activateAccountSchema = z.object({
+  token: z.string().min(1, 'Activation token is required'),
+  password: passwordRule,
+});
+

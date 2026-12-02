@@ -33,6 +33,14 @@
     <!-- ERPNext KPI Summary -->
     <section class="kpi-grid">
       <StatCard
+        v-if="Number(financeStore.ledger.summary.currentBalance) < 0"
+        label="Avoir disponible (en votre faveur)"
+        :amount="Math.abs(Number(financeStore.ledger.summary.currentBalance))"
+        tone="success"
+        meta="Crédit utilisable ou remboursable"
+      />
+      <StatCard
+        v-else
         label="Solde débiteur actuel"
         :amount="financeStore.ledger.summary.currentBalance"
         meta="Montant net en cours"
